@@ -55,13 +55,23 @@ fn daemon(daemon: daemon::Daemon) -> ! {
     // that optional device capabilities have been probed.
     // Give the hardware manager and PCI spawner a bounded settling window.
     // A registered but empty scheme is distinct from an unavailable scheme.
-    let (pci_scheme_available, pci_inventory_complete, pci_function_entries, pci_inventory_attempts) =
+    let (
+        pci_scheme_available,
+        pci_inventory_complete,
+        pci_function_entries,
+        pci_inventory_attempts,
+    ) =
         pci_inventory_with_retry(
             || inventory("/scheme/pci"),
             50,
             std::time::Duration::from_millis(100),
         );
-    let (acpi_symbols_available, acpi_inventory_complete, acpi_symbol_entries, acpi_inventory_attempts) =
+    let (
+        acpi_symbols_available,
+        acpi_inventory_complete,
+        acpi_symbol_entries,
+        acpi_inventory_attempts,
+    ) =
         pci_inventory_with_retry(
             || inventory("/scheme/acpi/symbols"),
             50,
