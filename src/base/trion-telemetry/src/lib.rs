@@ -89,17 +89,23 @@ impl ResourceBudget {
     /// as zero and do not trigger a false pass/fail.
     pub fn evaluate(&self, snapshot: &ResourceSnapshot) -> Vec<BudgetViolation> {
         let mut violations = Vec::new();
-        if self.max_memory_bytes.zip(snapshot.memory_used_bytes)
+        if self
+            .max_memory_bytes
+            .zip(snapshot.memory_used_bytes)
             .is_some_and(|(limit, used)| used > limit)
         {
             violations.push(BudgetViolation::MemoryExceeded);
         }
-        if self.max_cpu_utilization_bps.zip(snapshot.cpu_utilization_bps)
+        if self
+            .max_cpu_utilization_bps
+            .zip(snapshot.cpu_utilization_bps)
             .is_some_and(|(limit, used)| used > limit)
         {
             violations.push(BudgetViolation::CpuExceeded);
         }
-        if self.max_power_milliwatts.zip(snapshot.power_milliwatts)
+        if self
+            .max_power_milliwatts
+            .zip(snapshot.power_milliwatts)
             .is_some_and(|(limit, used)| used > limit)
         {
             violations.push(BudgetViolation::PowerExceeded);
@@ -118,7 +124,10 @@ pub struct SampleWindow<T> {
 impl<T> SampleWindow<T> {
     /// Create a bounded window. Capacity zero intentionally retains no samples.
     pub fn new(capacity: usize) -> Self {
-        Self { capacity, samples: VecDeque::with_capacity(capacity) }
+        Self {
+            capacity,
+            samples: VecDeque::with_capacity(capacity),
+        }
     }
 
     /// Append one sample, discarding the oldest if the window is full.
@@ -167,10 +176,16 @@ mod tests {
         assert_eq!(snapshot().validate(), Ok(()));
         let mut invalid = snapshot();
         invalid.cpu_utilization_bps = Some(10_001);
-        assert_eq!(invalid.validate(), Err(SnapshotError::CpuUtilizationOutOfRange));
+        assert_eq!(
+            invalid.validate(),
+            Err(SnapshotError::CpuUtilizationOutOfRange)
+        );
         let mut invalid = snapshot();
         invalid.memory_used_bytes = Some(1_001);
-        assert_eq!(invalid.validate(), Err(SnapshotError::MemoryUsageExceedsTotal));
+        assert_eq!(
+            invalid.validate(),
+            Err(SnapshotError::MemoryUsageExceedsTotal)
+        );
         let mut invalid = snapshot();
         invalid.memory_total_bytes = None;
         assert_eq!(invalid.validate(), Err(SnapshotError::IncompleteMemoryPair));
@@ -185,7 +200,10 @@ mod tests {
         };
         assert_eq!(
             budget.evaluate(&snapshot()),
-            vec![BudgetViolation::MemoryExceeded, BudgetViolation::PowerExceeded]
+            vec![
+                BudgetViolation::MemoryExceeded,
+                BudgetViolation::PowerExceeded
+            ]
         );
     }
 
@@ -195,7 +213,10 @@ mod tests {
         window.push(1);
         window.push(2);
         window.push(3);
-        assert_eq!(window.samples().iter().copied().collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(
+            window.samples().iter().copied().collect::<Vec<_>>(),
+            vec![2, 3]
+        );
     }
 
     #[test]
@@ -209,6 +230,9 @@ mod tests {
     fn snapshot_schema_round_trips() {
         let sample = snapshot();
         let json = serde_json::to_string(&sample).unwrap();
-        assert_eq!(serde_json::from_str::<ResourceSnapshot>(&json).unwrap(), sample);
+        assert_eq!(
+            serde_json::from_str::<ResourceSnapshot>(&json).unwrap(),
+            sample
+        );
     }
 }
