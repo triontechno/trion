@@ -93,10 +93,20 @@ fn daemon(daemon: daemon::Daemon) -> ! {
 
 /// Return whether a Redox scheme directory is available and how many entries
 /// it currently publishes. A missing scheme is reported, never guessed.
+fn count_inventory_entries<T>(
+    entries: impl Iterator<Item = std::io::Result<T>>,
+) -> Option<usize> {
+    // A partial count is misleading: any per-entry I/O error makes this
+    // observation unavailable rather than silently under-reporting devices.
+    entries
+        .try_fold(0usize, |count, entry| entry.map(|_| count + 1))
+        .ok()
+}
+
 fn inventory(path: &str) -> Option<usize> {
     std::fs::read_dir(path)
         .ok()
-        .map(|entries| entries.filter_map(Result::ok).count())
+        .and_then(count_inventory_entries)
 }
 
 #[cfg(test)]
@@ -139,5 +149,23 @@ mod tests {
     fn pci_inventory_accepts_an_empty_but_registered_scheme() {
         let result = pci_inventory_with_retry(|| Some(0), 3, Duration::ZERO);
         assert_eq!(result, (true, 0, 1));
+    }
+
+    #[test]
+    fn inventory_rejects_partial_directory_enumeration() {
+        use std::io::{Error, ErrorKind};
+
+        let entries = vec![
+            Ok(()),
+            Err(Error::new(ErrorKind::PermissionDenied, "injected failure")),
+            Ok(()),
+        ];
+        assert_eq!(super::count_inventory_entries(entries.into_iter()), None);
+    }
+
+    #[test]
+    fn inventory_counts_all_successful_entries() {
+        let entries = vec![Ok(1), Ok(2), Ok(3)];
+        assert_eq!(super::count_inventory_entries(entries.into_iter()), Some(3));
     }
 }
