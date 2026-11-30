@@ -1,6 +1,6 @@
 # Phase 3 P3-B — Hardware and device interface inventory
 
-**Status:** Source inventory and contract-design baseline; no new driver implementation or hardware validation is claimed.  
+**Status:** Initial inventory-report hardening implemented; no new driver implementation or hardware validation is claimed.  
 **Repository baseline:** `main` at `617e544e637b8e6dc125674370c19fd30ab5b466` (2026-11-26)
 
 ## 1. Existing integration points found
@@ -21,6 +21,8 @@ The current `trion-capd` implementation:
 - Reads `/scheme/pci` and `/scheme/acpi/symbols` using read-only directory enumeration.
 - Waits for those schemes using a bounded retry helper (50 attempts, 100 ms delay).
 - Distinguishes an unavailable scheme from an available but empty scheme.
+- Reports scheme availability separately from inventory completeness; a directory that opens but produces an entry-enumeration error is not reported as missing or as a complete count.
+- Publishes these explicit fields under `TRION-HARDWARE-EVIDENCE 3`.
 - Reports ACPI/DeviceTree backend discovery as delegated to `hwd`.
 - Explicitly reports optional device capabilities as not probed and native ternary hardware as unverified.
 - Registers the capability report through the existing synchronous Redox scheme interface; no new kernel syscall is introduced by this service.
