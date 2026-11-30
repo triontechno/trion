@@ -620,7 +620,10 @@ impl<T: Disk> SchemeAsync for DiskSchemeInner<T> {
                     .get(part_num as usize)
                     .ok_or(Error::new(EBADF))?;
                 stat.st_mode = MODE_FILE;
-                stat.st_size = part.size * u64::from(disk.block_size());
+                stat.st_size = part
+                    .size
+                    .checked_mul(u64::from(disk.block_size()))
+                    .ok_or(Error::new(EOVERFLOW))?;
                 stat.st_blocks = part.size;
                 stat.st_blksize = disk.block_size();
                 Ok(())
@@ -665,12 +668,20 @@ impl<T: Disk> SchemeAsync for DiskSchemeInner<T> {
             }
             Handle::Disk(number) => {
                 let disk = self.disks.get_mut(&number).ok_or(Error::new(EBADF))?;
-                let block = offset / u64::from(disk.block_size());
+                let block_size = u64::from(disk.block_size());
+                if block_size == 0 || offset % block_size != 0 {
+                    return Err(Error::new(EINVAL));
+                }
+                let block = offset / block_size;
                 disk.read(None, block, buf).await
             }
             Handle::Partition(disk_num, part_num) => {
                 let disk = self.disks.get_mut(&disk_num).ok_or(Error::new(EBADF))?;
-                let block = offset / u64::from(disk.block_size());
+                let block_size = u64::from(disk.block_size());
+                if block_size == 0 || offset % block_size != 0 {
+                    return Err(Error::new(EINVAL));
+                }
+                let block = offset / block_size;
                 disk.read(Some(part_num as usize), block, buf).await
             }
             Handle::SchemeRoot => Err(Error::new(EBADF)),
@@ -689,12 +700,20 @@ impl<T: Disk> SchemeAsync for DiskSchemeInner<T> {
             Handle::List(_) => Err(Error::new(EBADF)),
             Handle::Disk(number) => {
                 let disk = self.disks.get_mut(&number).ok_or(Error::new(EBADF))?;
-                let block = offset / u64::from(disk.block_size());
+                let block_size = u64::from(disk.block_size());
+                if block_size == 0 || offset % block_size != 0 {
+                    return Err(Error::new(EINVAL));
+                }
+                let block = offset / block_size;
                 disk.write(None, block, buf).await
             }
             Handle::Partition(disk_num, part_num) => {
                 let disk = self.disks.get_mut(&disk_num).ok_or(Error::new(EBADF))?;
-                let block = offset / u64::from(disk.block_size());
+                let block_size = u64::from(disk.block_size());
+                if block_size == 0 || offset % block_size != 0 {
+                    return Err(Error::new(EINVAL));
+                }
+                let block = offset / block_size;
                 disk.write(Some(part_num as usize), block, buf).await
             }
             Handle::SchemeRoot => Err(Error::new(EBADF)),
@@ -718,7 +737,9 @@ impl<T: Disk> SchemeAsync for DiskSchemeInner<T> {
                     .get(part_num as usize)
                     .ok_or(Error::new(EBADF))?;
 
-                part.size * u64::from(disk.block_size())
+                part.size
+                    .checked_mul(u64::from(disk.block_size()))
+                    .ok_or(Error::new(EOVERFLOW))?
             }
             Handle::SchemeRoot => return Err(Error::new(EBADF)),
         })
