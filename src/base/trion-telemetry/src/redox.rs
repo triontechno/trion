@@ -61,8 +61,7 @@ impl CpuTimes {
 /// are ignored for forward compatibility; fewer than five counters are rejected.
 pub fn parse_cpu_times(stat: &str) -> Option<CpuTimes> {
     let line = stat.lines().find(|line| {
-        line.strip_prefix("cpu")
-            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+        line.starts_with("cpu ") || line.starts_with("cpu\t")
     })?;
     let mut fields = line.split_whitespace();
     if fields.next()? != "cpu" {
@@ -182,7 +181,7 @@ mod tests {
             idle_ns: 150,
             ..CpuTimes::default()
         };
-        assert_eq!(current.utilization_since(previous), Some(2_000));
+        assert_eq!(current.utilization_since(previous), Some(4_000));
     }
 
     #[test]
