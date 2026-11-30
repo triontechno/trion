@@ -136,6 +136,28 @@ pub struct DiskWrapper<T> {
     pub pt: Option<PartitionTable>,
 }
 
+    fn checked_block_range(
+        start: u64,
+        byte_len: usize,
+        block_size: u32,
+        limit_blocks: u64,
+    ) -> syscall::Result<(u64, u64)> {
+        if block_size == 0 {
+            return Err(Error::new(EINVAL));
+        }
+        let block_size_usize = usize::try_from(block_size).map_err(|_| Error::new(EOVERFLOW))?;
+        if byte_len % block_size_usize != 0 {
+            return Err(Error::new(EINVAL));
+        }
+        let block_count = u64::try_from(byte_len / block_size_usize)
+            .map_err(|_| Error::new(EOVERFLOW))?;
+        let end = start.checked_add(block_count).ok_or(Error::new(EOVERFLOW))?;
+        if end > limit_blocks {
+            return Err(Error::new(EOVERFLOW));
+        }
+        Ok((start, end))
+    }
+
 impl<T: Disk> DiskWrapper<T> {
     pub fn pt(disk: &mut T, executor: &impl ExecutorTrait) -> Option<PartitionTable> {
         let bs = match disk.block_size() {
@@ -226,28 +248,6 @@ impl<T: Disk> DiskWrapper<T> {
         self.disk.size()
     }
 
-    fn checked_block_range(
-        start: u64,
-        byte_len: usize,
-        block_size: u32,
-        limit_blocks: u64,
-    ) -> syscall::Result<(u64, u64)> {
-        if block_size == 0 {
-            return Err(Error::new(EINVAL));
-        }
-        let block_size_usize = usize::try_from(block_size).map_err(|_| Error::new(EOVERFLOW))?;
-        if byte_len % block_size_usize != 0 {
-            return Err(Error::new(EINVAL));
-        }
-        let block_count = u64::try_from(byte_len / block_size_usize)
-            .map_err(|_| Error::new(EOVERFLOW))?;
-        let end = start.checked_add(block_count).ok_or(Error::new(EOVERFLOW))?;
-        if end > limit_blocks {
-            return Err(Error::new(EOVERFLOW));
-        }
-        Ok((start, end))
-    }
-
     pub async fn read(
         &mut self,
         part_num: Option<usize>,
@@ -265,7 +265,7 @@ impl<T: Disk> DiskWrapper<T> {
                 .partitions
                 .get(part_num)
                 .ok_or(syscall::Error::new(EBADF))?;
-            Self::checked_block_range(block, buf.len(), block_size, part.size)?;
+            checked_block_range(block, buf.len(), block_size, part.size)?;
             let abs_block = part.start_lba.checked_add(block).ok_or(Error::new(EOVERFLOW))?;
             let abs_end = part
                 .start_lba
@@ -750,5 +750,43 @@ impl<D: Disk> DiskSchemeInner<D> {
     pub fn on_close(&mut self, id: usize) {
         let _handle = self.handles.remove(id);
         println!("removing handle: id: {}, {:?}", id, _handle);
+    }
+}
+
+
+#[cfg(test)]
+mod partition_range_tests {
+    use super::*;
+
+    #[test]
+    fn block_range_accepts_exact_end_and_empty_range() {
+        assert_eq!(checked_block_range(8, 1024, 512, 10).unwrap(), (8, 10));
+        assert_eq!(checked_block_range(10, 0, 512, 10).unwrap(), (10, 10));
+    }
+
+    #[test]
+    fn block_range_rejects_cross_partition_and_overflow() {
+        assert_eq!(
+            checked_block_range(9, 1024, 512, 10).unwrap_err().errno,
+            EOVERFLOW
+        );
+        assert_eq!(
+            checked_block_range(u64::MAX, 512, 512, u64::MAX)
+                .unwrap_err()
+                .errno,
+            EOVERFLOW
+        );
+    }
+
+    #[test]
+    fn block_range_rejects_invalid_alignment_and_zero_block_size() {
+        assert_eq!(
+            checked_block_range(0, 513, 512, 10).unwrap_err().errno,
+            EINVAL
+        );
+        assert_eq!(
+            checked_block_range(0, 512, 0, 10).unwrap_err().errno,
+            EINVAL
+        );
     }
 }
