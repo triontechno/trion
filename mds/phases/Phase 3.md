@@ -1,6 +1,6 @@
 # TRION OS — Phase 3: Core Platform and Hardware Excellence
 
-**Status:** Planned; implementation begins after Phase 2 closeout review  
+**Status:** P3-A audit recorded. Initial P3-B, P3-C and P3-D engineering fixes and regression tests are in progress; their full integration gates remain open. Phase 2 image/boot validation remains unverified.  
 **Parent roadmap:** ROADMAP.md  
 **Architecture:** ../architecture/TRION-ARCHITECTURE.md  
 **Requirements:** ../architecture/CROSS-PLATFORM-REQUIREMENTS.md
@@ -13,7 +13,9 @@ Phase 3 prioritizes reliability, device breadth, data integrity, networking, sec
 
 ## 2. Baseline and constraints
 
-The current Phase 2 plan reports Stages A–C and E–J implemented to their declared scopes, with Stage D retired. Its consolidated validation gate was deferred. These claims are not verified until source and CI are reviewed.
+The Phase 2 implementation claims and validation status are separate. Host Rust/fuzz/benchmark CI has passed on the recorded main baseline, but a successful desktop image, ISO and QEMU boot have not been verified.
+
+SimpleBuild is retired permanently. Its wrapper, prerequisite scripts and dedicated workflow are removed on this branch. Preserve the canonical Redox-derived build system in `build/`; do not recreate a wrapper under another name.
 
 Mandatory constraints:
 - Preserve adaptive binary/ternary architecture and native Redox interfaces.
@@ -23,29 +25,29 @@ Mandatory constraints:
 - Use capability security and fail-closed behavior.
 - No ads, forced cloud account, forced telemetry or undeletable promotional apps.
 - Preserve upstream licenses and isolate TRION-specific changes.
+- No boot/runtime behavior is considered verified until tested on a generated image and supported reference target.
 
 ## 3. Implementation workstreams
 
 ### P3-A — Repository and Phase 2 closeout audit
 1. Reconcile Phase 2 stage documents against actual source and merged history.
-2. Inspect PR #30 and its CI result; confirm whether the preflight regression guard is merged and whether the full image build passes.
-3. Identify pending Phase 2 tests/builds/fuzz/benchmark/QEMU checks.
-4. Run consolidated Phase 2 validation under the approved gate; record commands, commit SHA, environment and results.
-5. Fix blockers without weakening or deleting unrelated tests.
-6. Publish a Phase 2 closeout report and known-limitations list.
+2. Inspect PR #30 and its CI result; confirm the preflight guard is merged.
+3. Record deferred Phase 2 tests/builds/fuzz/benchmark/QEMU checks.
+4. Retire SimpleBuild after repeated image-build failures; preserve canonical `build/`.
+5. Publish the source-based gap list and known-limitations report.
 
-**Gate:** no Phase 3 platform API may assume unverified Phase 2 behavior.
+**Status:** Audit recorded in PHASE3-P3A-CLOSEOUT-AUDIT.md. The image/ISO and QEMU gates remain open; SimpleBuild itself is no longer a gate.
 
 ### P3-B — Hardware abstraction and device lifecycle
-1. Inventory Redox device, PCI, ACPI and hardware-manager interfaces.
-2. Define device classes, identifiers, capability descriptors and versioned driver contracts.
-3. Define discovery, attach/detach, hot-plug, power state, reset and failure states.
+1. Inventory existing Redox hardware manager, PCI, ACPI/DeviceTree, device-scheme and TRION capability-report interfaces.
+2. Define device classes, identifiers, capability descriptors and versioned driver contracts only where existing interfaces support them.
+3. Define discovery, attach/detach, hot-plug, power state, reset and failure states; distinguish implemented behavior from proposed behavior.
 4. Keep privileged MMIO/DMA in trusted kernel/driver contexts.
-5. Add signed-driver/trust metadata where the boot/security chain can enforce it.
-6. Create device compatibility report and reference-hardware matrix.
+5. Define driver trust metadata only where the boot/security chain can enforce it.
+6. Create a device compatibility report and reference-hardware matrix.
 7. Provide a future native-ternary capability extension point without fabricating support.
 
-**Deliverables:** hardware/driver specification, device-manager integration, capability schema, test fixtures and supported-device matrix.
+**Implemented:** Hardware evidence now distinguishes scheme availability from complete enumeration and refuses to publish partial entry counts as complete. Regression tests cover empty, unavailable, delayed and partially enumerated schemes. See PHASE3-P3B-HARDWARE-DEVICE-INVENTORY.md. No new driver or hardware-manager implementation is claimed.
 
 ### P3-C — Storage and filesystem reliability
 1. Audit Redox schemes, filesystem drivers, block interfaces and mount flow.
@@ -57,7 +59,7 @@ Mandatory constraints:
 7. Design snapshot/rollback interfaces; do not invent unsupported filesystem features.
 8. Keep conventional binary disk formats and interfaces as default.
 
-**Deliverables:** storage architecture, filesystem reliability matrix, recovery utilities and fault-injection tests.
+**Implemented:** Live-disk mapping aliasing and bounds/alignment arithmetic were hardened, with focused boundary tests. See PHASE3-P3C-STORAGE-RELIABILITY.md. Full block-driver audit, removable-media lifecycle, crash-consistency, recovery and fault-injection work remain open.
 
 ### P3-D — Network platform
 1. Audit existing Redox network stack and device drivers.
@@ -68,7 +70,7 @@ Mandatory constraints:
 6. Add connection diagnostics and safe credential storage.
 7. Keep wire protocols binary-compatible.
 
-**Deliverables:** network service, configuration interface, protocol coverage report and security tests.
+**Implemented:** Route parsing now rejects trailing tokens and has focused regression tests. See PHASE3-P3D-NETWORK-PLATFORM.md. IPv6, DHCP, TLS, per-app policy/firewall, credential storage and end-to-end network tests remain open.
 
 ### P3-E — Security, identity and privacy
 1. Define user/session identity and service identity boundaries.
@@ -107,9 +109,10 @@ Mandatory constraints:
 
 ## 4. Dependency order
 
-1. P3-A Phase 2 closeout and repository audit.
-2. P3-B hardware/device contracts.
-3. P3-C storage and P3-D networking, coordinated with device interfaces.
+1. P3-A repository/Phase 2 audit (recorded; image/boot gap remains).
+2. P3-B hardware inventory correctness and device contract validation.
+3. P3-C storage bounds, crash-consistency and removable-media reliability.
+4. P3-D protocol expansion and network security, coordinated with device interfaces.
 4. P3-E security/identity contracts across services.
 5. P3-F package/update/recovery after storage and trust foundations.
 6. P3-G instrumentation throughout; final baseline after integration.
@@ -144,6 +147,10 @@ Phase 3 is complete only when:
 - System UI and bundled apps contain no ads or sponsored placements.
 - Release blockers are fixed or explicitly scoped out with documented reasons.
 
-## 7. First implementation task
+## 7. Next implementation gates
 
-Start with **P3-A**, not speculative feature coding: inspect PR #30, current main, Phase 2 validation workflow and latest image-build results. Produce a concrete source-based gap list. Implement remaining Phase 2 blockers first. Then build Phase 3 against actual Redox interfaces found in the repository, not invented APIs.
+1. Run and pass the new Redox workspace tests, formatting and Clippy checks for trion-capd, lived and netstack.
+2. Complete the remaining P3-B source audit and reference-device matrix; do not infer driver readiness from scheme inventory.
+3. Complete P3-C block/partition bounds audit and fault-injection coverage.
+4. Complete P3-D IPv6, DHCP, TLS and network-policy integration with end-to-end tests.
+5. Continue Phase 2 canonical image/boot validation separately; do not claim the gate passed until an image is built and booted.
