@@ -28,10 +28,17 @@ impl LiveDisk {
 
     fn new(phys: usize, size: usize) -> anyhow::Result<LiveDisk> {
         let start = phys.div_floor(PAGE_SIZE) * PAGE_SIZE;
-        let end = phys
+        let requested_end = phys
             .checked_add(size)
-            .context("phys + size overflow")?
-            .next_multiple_of(PAGE_SIZE);
+            .context("phys + size overflow")?;
+        let remainder = requested_end % PAGE_SIZE;
+        let end = if remainder == 0 {
+            requested_end
+        } else {
+            requested_end
+                .checked_add(PAGE_SIZE - remainder)
+                .context("page-aligned live-disk end overflow")?
+        };
         let size = end - start;
 
         let original = unsafe {
