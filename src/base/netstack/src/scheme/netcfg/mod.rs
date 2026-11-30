@@ -623,8 +623,14 @@ mod route_parser_tests {
     fn route_parser_accepts_a_complete_route() {
         let table = route_table();
         let parsed = parse_route("10.0.0.0/8 via 192.168.1.1", &table).unwrap();
-        assert_eq!(parsed.filter, IpCidr::new(IpAddress::v4(10, 0, 0, 0), 8));
-        assert_eq!(parsed.via, Some(IpAddress::v4(192, 168, 1, 1)));
+        assert_eq!(
+            parsed.filter,
+            IpCidr::new(IpAddress::v4(10, 0, 0, 0), 8)
+        );
+        assert_eq!(
+            parsed.via,
+            Some(IpAddress::v4(192, 168, 1, 1))
+        );
         assert_eq!(&*parsed.dev, "eth0");
     }
 
