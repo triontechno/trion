@@ -109,7 +109,7 @@ fn daemon(daemon: daemon::Daemon) -> ! {
 /// Count a fully enumerated Redox scheme directory. A missing scheme and a
 /// partially enumerated directory are represented separately by inventory().
 fn count_inventory_entries<T>(
-    entries: impl Iterator<Item = std::io::Result<T>>,
+    mut entries: impl Iterator<Item = std::io::Result<T>>,
 ) -> Option<usize> {
     // A partial count is misleading: any per-entry I/O error makes this
     // inventory incomplete rather than silently under-reporting devices.
