@@ -20,6 +20,12 @@ struct LiveDisk {
 }
 
 impl LiveDisk {
+    fn checked_byte_range(block: u64, length: usize, capacity: usize) -> Option<(usize, usize)> {
+        let start = usize::try_from(block).ok()?.checked_mul(PAGE_SIZE)?;
+        let end = start.checked_add(length)?;
+        (end <= capacity).then_some((start, end))
+    }
+
     fn new(phys: usize, size: usize) -> anyhow::Result<LiveDisk> {
         let start = phys.div_floor(PAGE_SIZE) * PAGE_SIZE;
         let end = phys
@@ -62,16 +68,8 @@ impl Disk for LiveDisk {
     }
 
     async fn read(&mut self, mut block: u64, buffer: &mut [u8]) -> syscall::Result<usize> {
-        let start = usize::try_from(block)
-            .ok()
-            .and_then(|block| block.checked_mul(PAGE_SIZE))
+        Self::checked_byte_range(block, buffer.len(), self.original.len())
             .ok_or_else(|| syscall::Error::new(EINVAL))?;
-        let end = start
-            .checked_add(buffer.len())
-            .ok_or_else(|| syscall::Error::new(EINVAL))?;
-        if end > self.original.len() {
-            return Err(syscall::Error::new(EINVAL));
-        }
 
         for chunk in buffer.chunks_mut(PAGE_SIZE) {
             let offset = usize::try_from(block)
@@ -88,16 +86,8 @@ impl Disk for LiveDisk {
     }
 
     async fn write(&mut self, mut block: u64, buffer: &[u8]) -> syscall::Result<usize> {
-        let start = usize::try_from(block)
-            .ok()
-            .and_then(|block| block.checked_mul(PAGE_SIZE))
+        Self::checked_byte_range(block, buffer.len(), self.original.len())
             .ok_or_else(|| syscall::Error::new(EINVAL))?;
-        let end = start
-            .checked_add(buffer.len())
-            .ok_or_else(|| syscall::Error::new(EINVAL))?;
-        if end > self.original.len() {
-            return Err(syscall::Error::new(EINVAL));
-        }
 
         for chunk in buffer.chunks(PAGE_SIZE) {
             let offset = usize::try_from(block)
@@ -189,4 +179,26 @@ fn daemon(daemon: daemon::Daemon) -> ! {
     }
 
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LiveDisk;
+
+    #[test]
+    fn checked_byte_range_accepts_exact_end_of_disk() {
+        assert_eq!(LiveDisk::checked_byte_range(2, 8, 24), Some((16, 24)));
+    }
+
+    #[test]
+    fn checked_byte_range_rejects_out_of_bounds_and_overflow() {
+        assert_eq!(LiveDisk::checked_byte_range(3, 1, 24), None);
+        assert_eq!(LiveDisk::checked_byte_range(u64::MAX, 1, usize::MAX), None);
+        assert_eq!(LiveDisk::checked_byte_range(0, usize::MAX, 24), None);
+    }
+
+    #[test]
+    fn checked_byte_range_accepts_empty_read_at_end() {
+        assert_eq!(LiveDisk::checked_byte_range(3, 0, 24), Some((24, 24)));
+    }
 }
