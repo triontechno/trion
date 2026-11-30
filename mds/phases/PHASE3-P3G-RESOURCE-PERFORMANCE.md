@@ -1,6 +1,6 @@
 # P3-G — Resource Management and Performance Foundation
 
-**Status:** Y — comparative benchmark infrastructure and telemetry contracts exist; collectors, target baselines and regression gates remain open.
+**Status:** Y — comparative benchmark infrastructure, telemetry contracts and a live CPU collector exist; other collectors, target baselines and regression gates remain open.
 
 ## Existing implementation reused
 
@@ -21,11 +21,11 @@ The `trion-telemetry` crate adds:
 - bounded rolling sample windows;
 - JSON schema round-trip tests.
 
-Missing hardware metrics remain unavailable (`None`); they are never fabricated as zero or inferred from a different device.
+The Redox collector reads aggregate CPU counters from `/scheme/sys/stat` and is exposed at `/scheme/trion/telemetry` (PR #37). CPU utilization is unavailable until two valid samples exist. Missing memory, storage, network, thermal and power metrics remain unavailable (`null`); they are never fabricated as zero or inferred from a different device.
 
 ## Not yet implemented or verified
 
-1. No platform collectors yet read CPU, memory, storage, network, thermal or power counters from the running OS.
+1. CPU counters are collected from the running kernel; memory, storage, network, thermal and power collectors are not yet implemented.
 2. No service manager currently enforces per-service resource budgets.
 3. No complete memory-pressure signal/reclaim policy is integrated.
 4. No reference-device baseline set or stable regression thresholds exist.
