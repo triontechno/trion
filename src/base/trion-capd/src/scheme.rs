@@ -286,7 +286,8 @@ mod tests {
             entry.unwrap();
             entry_count += 1;
         }
-        assert_eq!(entry_count, 4);\n        assert_eq!(FILE_NAMES.len(), 4);
+        assert_eq!(entry_count, 4);
+        assert_eq!(FILE_NAMES.len(), 4);
     }
 
     #[test]
