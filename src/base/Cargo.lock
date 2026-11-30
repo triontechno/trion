@@ -2674,6 +2674,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trion-security"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "trion-platform"
 version = "0.2.0"
 dependencies = [
