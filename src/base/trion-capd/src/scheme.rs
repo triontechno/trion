@@ -290,6 +290,19 @@ mod tests {
     }
 
     #[test]
+    fn telemetry_metadata_does_not_trigger_a_collection() {
+        let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
+        let ctx = caller();
+        let initial = scheme.telemetry_report.clone();
+        assert_eq!(scheme.fsize(TELEMETRY_ID, &ctx).unwrap(), initial.len() as u64);
+        let mut stat = unsafe { std::mem::zeroed::<Stat>() };
+        scheme.fstat(TELEMETRY_ID, &mut stat, &ctx).unwrap();
+        assert_eq!(stat.st_size, initial.len() as u64);
+        scheme.fcntl(TELEMETRY_ID, 0, 0, &ctx).unwrap();
+        assert_eq!(scheme.telemetry_report, initial);
+    }
+
+    #[test]
     fn open_rejects_write_access_and_unknown_paths() {
         let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
         let ctx = caller();
