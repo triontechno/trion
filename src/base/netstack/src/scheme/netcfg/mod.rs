@@ -53,6 +53,12 @@ fn parse_route(value: &str, route_table: &RouteTable) -> SyscallResult<Rule> {
         _ => return Err(SyscallError::new(syscall::EINVAL)),
     };
 
+    // A route command is a single, exact grammar: accepting trailing tokens
+    // makes typos look successful and can hide an unintended configuration.
+    if parts.next().is_some() {
+        return Err(SyscallError::new(syscall::EINVAL));
+    }
+
     if !via.is_unicast() {
         return Err(SyscallError::new(syscall::EINVAL));
     }
@@ -590,5 +596,48 @@ impl SchemeSync for NetCfgSchemeInner {
         } else {
             Err(SyscallError::new(syscall::EBADF))
         }
+    }
+}
+
+#[cfg(test)]
+mod route_parser_tests {
+    use std::rc::Rc;
+
+    use smoltcp::wire::{IpAddress, IpCidr};
+
+    use super::parse_route;
+    use crate::router::route_table::{RouteTable, Rule};
+
+    fn route_table() -> RouteTable {
+        let mut table = RouteTable::default();
+        table.insert_rule(Rule::new(
+            IpCidr::new(IpAddress::v4(192, 168, 1, 0), 24),
+            None,
+            Rc::from("eth0"),
+            IpAddress::v4(192, 168, 1, 2),
+        ));
+        table
+    }
+
+    #[test]
+    fn route_parser_accepts_a_complete_route() {
+        let table = route_table();
+        let parsed = parse_route("10.0.0.0/8 via 192.168.1.1", &table).unwrap();
+        assert_eq!(parsed.filter, IpCidr::new(IpAddress::v4(10, 0, 0, 0), 8));
+        assert_eq!(parsed.via, Some(IpAddress::v4(192, 168, 1, 1)));
+        assert_eq!(&*parsed.dev, "eth0");
+    }
+
+    #[test]
+    fn route_parser_rejects_trailing_tokens() {
+        let table = route_table();
+        assert!(parse_route("10.0.0.0/8 via 192.168.1.1 garbage", &table).is_err());
+    }
+
+    #[test]
+    fn route_parser_rejects_missing_gateway_and_non_unicast_gateway() {
+        let table = route_table();
+        assert!(parse_route("10.0.0.0/8", &table).is_err());
+        assert!(parse_route("10.0.0.0/8 via 224.0.0.1", &table).is_err());
     }
 }
