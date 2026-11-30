@@ -60,23 +60,21 @@ fn daemon(daemon: daemon::Daemon) -> ! {
         pci_inventory_complete,
         pci_function_entries,
         pci_inventory_attempts,
-    ) =
-        pci_inventory_with_retry(
-            || inventory("/scheme/pci"),
-            50,
-            std::time::Duration::from_millis(100),
-        );
+    ) = pci_inventory_with_retry(
+        || inventory("/scheme/pci"),
+        50,
+        std::time::Duration::from_millis(100),
+    );
     let (
         acpi_symbols_available,
         acpi_inventory_complete,
         acpi_symbol_entries,
         acpi_inventory_attempts,
-    ) =
-        pci_inventory_with_retry(
-            || inventory("/scheme/acpi/symbols"),
-            50,
-            std::time::Duration::from_millis(100),
-        );
+    ) = pci_inventory_with_retry(
+        || inventory("/scheme/acpi/symbols"),
+        50,
+        std::time::Duration::from_millis(100),
+    );
     let hardware_evidence = format!(
         "TRION-HARDWARE-EVIDENCE 3\npci_scheme_available={}\npci_inventory_complete={}\npci_function_entries={}\npci_inventory_attempts={}\nacpi_symbols_available={}\nacpi_inventory_complete={}\nacpi_symbol_entries={}\nacpi_inventory_attempts={}\nacpi_device_tree_discovery=delegated_to_hwd\noptional_device_capabilities=not_probed\nnative_ternary_hardware=unverified\n",
         pci_scheme_available,
