@@ -30,7 +30,9 @@ pub(crate) fn read_header<D: Read + Seek>(device: &mut D) -> io::Result<Option<H
     let mut bytes = [0u8; 512];
     device.read_exact(&mut bytes)?;
 
-    let header: Header = bytes.pread_with(0, scroll::LE).unwrap();
+    let header: Header = bytes
+        .pread_with(0, scroll::LE)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
 
     if header.last_signature != 0xAA55 {
         return Ok(None);
