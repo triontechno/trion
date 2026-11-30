@@ -59,9 +59,9 @@ impl CpuTimes {
 /// Expected format: `cpu user nice kernel idle irq ...`. Additional fields
 /// are ignored for forward compatibility; fewer than five counters are rejected.
 pub fn parse_cpu_times(stat: &str) -> Option<CpuTimes> {
-    let line = stat.lines().find(|line| {
-        line.starts_with("cpu ") || line.starts_with("cpu\t")
-    })?;
+    let line = stat
+        .lines()
+        .find(|line| line.starts_with("cpu ") || line.starts_with("cpu\t"))?;
     let mut fields = line.split_whitespace();
     if fields.next()? != "cpu" {
         return None;
@@ -103,8 +103,12 @@ impl RedoxSysStatCollector {
     /// Read `/scheme/sys/stat` and return a snapshot.
     pub fn collect(&mut self) -> std::io::Result<ResourceSnapshot> {
         let stat = std::fs::read_to_string("/scheme/sys/stat")?;
-        self.collect_from_str(&stat)
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing or invalid aggregate CPU counters"))
+        self.collect_from_str(&stat).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "missing or invalid aggregate CPU counters",
+            )
+        })
     }
 
     /// Convert a sys:stat sample. Exposed separately for deterministic tests.
