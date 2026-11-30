@@ -233,6 +233,201 @@ impl AuditEvent {
     }
 }
 
+/// Validation failures for retained audit events.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuditError {
+    /// Only the current schema version is accepted by this sink.
+    UnsupportedSchema,
+    /// Actor identity is missing or exceeds the bounded identifier size.
+    InvalidActor,
+    /// Resource identity is missing or exceeds the bounded identifier size.
+    InvalidResource,
+    /// Reason must be a short lowercase stable code, not free-form user data.
+    InvalidReasonCode,
+}
+
+/// Bounded in-memory audit buffer.
+///
+/// This is a retention primitive, not a durable or access-controlled audit
+/// service. Production services must export records to a protected sink before
+/// relying on them for forensic or compliance purposes.
+#[derive(Clone, Debug)]
+pub struct AuditLog {
+    capacity: usize,
+    events: VecDeque<AuditEvent>,
+    dropped_events: u64,
+}
+
+impl AuditLog {
+    /// Create a bounded log. A zero-capacity log retains no records.
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            events: VecDeque::with_capacity(capacity),
+            dropped_events: 0,
+        }
+    }
+
+    /// Validate and append an event, evicting the oldest record when full.
+    pub fn record(&mut self, event: AuditEvent) -> Result<(), AuditError> {
+        event.validate()?;
+        if self.capacity == 0 {
+            self.dropped_events = self.dropped_events.saturating_add(1);
+            return Ok(());
+        }
+        if self.events.len() == self.capacity {
+            self.events.pop_front();
+            self.dropped_events = self.dropped_events.saturating_add(1);
+        }
+        self.events.push_back(event);
+        Ok(())
+    }
+
+    /// Retained events in chronological insertion order.
+    pub fn events(&self) -> &VecDeque<AuditEvent> {
+        &self.events
+    }
+
+    /// Number of records evicted or intentionally discarded.
+    pub fn dropped_events(&self) -> u64 {
+        self.dropped_events
+    }
+
+    /// Maximum number of records retained.
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(now: u64, action: Action) -> AccessRequest {
+        AccessRequest {
+            principal: Principal {
+                kind: PrincipalKind::Service,
+                id: "netd".into(),
+            },
+            resource: Resource {
+                kind: ResourceKind::Network,
+                id: "socket:tcp".into(),
+            },
+            action,
+            now_unix_secs: now,
+        }
+    }
+
+    fn grant() -> Grant {
+        Grant {
+            id: "grant-1".into(),
+            subject: request(0, Action::Read).principal,
+            resource: request(0, Action::Read).resource,
+            actions: vec![Action::Read, Action::Write],
+            expires_at_unix_secs: Some(100),
+            revoked: false,
+        }
+    }
+
+    #[test]
+    fn empty_policy_denies_by_default() {
+        assert_eq!(
+            AuthorizationPolicy::new().authorize(&request(1, Action::Read)),
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn exact_active_grant_allows_only_declared_action() {
+        let mut policy = AuthorizationPolicy::new();
+        policy.add_grant(grant()).unwrap();
+        assert_eq!(
+            policy.authorize(&request(99, Action::Read)),
+            Decision::Allow
+        );
+        assert_eq!(
+            policy.authorize(&request(99, Action::Execute)),
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn expired_and_revoked_grants_deny() {
+        let mut policy = AuthorizationPolicy::new();
+        policy.add_grant(grant()).unwrap();
+        assert_eq!(
+            policy.authorize(&request(100, Action::Read)),
+            Decision::Deny
+        );
+        policy.revoke("grant-1").unwrap();
+        assert_eq!(policy.authorize(&request(1, Action::Read)), Decision::Deny);
+    }
+
+    #[test]
+    fn duplicate_and_unknown_grant_operations_are_rejected() {
+        let mut policy = AuthorizationPolicy::new();
+        policy.add_grant(grant()).unwrap();
+        assert_eq!(
+            policy.add_grant(grant()),
+            Err(PolicyError::DuplicateGrantId)
+        );
+        assert_eq!(policy.revoke("missing"), Err(PolicyError::UnknownGrant));
+    }
+
+    #[test]
+    fn audit_event_is_versioned_and_serializable() {
+        let req = request(42, Action::Read);
+        let event = AuditEvent::from_request(&req, Decision::Deny, "no_matching_grant");
+        let encoded = serde_json::to_string(&event).unwrap();
+        let decoded: AuditEvent = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, event);
+        assert_eq!(decoded.schema_version, 1);
+        assert_eq!(decoded.validate(), Ok(()));
+    }
+
+    #[test]
+    fn audit_log_is_bounded_and_counts_evictions() {
+        let mut log = AuditLog::new(2);
+        for timestamp in 1..=3 {
+            let mut req = request(timestamp, Action::Read);
+            req.now_unix_secs = timestamp;
+            log.record(AuditEvent::from_request(
+                &req,
+                Decision::Deny,
+                "no_matching_grant",
+            ))
+            .unwrap();
+        }
+        assert_eq!(log.events().len(), 2);
+        assert_eq!(log.events().front().unwrap().timestamp_unix_secs, 2);
+        assert_eq!(log.dropped_events(), 1);
+    }
+
+    #[test]
+    fn audit_log_rejects_free_form_reason_strings() {
+        let req = request(1, Action::Read);
+        let mut event = AuditEvent::from_request(&req, Decision::Deny, "no_matching_grant");
+        event.reason = "user secret: abc".into();
+        let mut log = AuditLog::new(4);
+        assert_eq!(log.record(event), Err(AuditError::InvalidReasonCode));
+        assert!(log.events().is_empty());
+    }
+
+    #[test]
+    fn zero_capacity_audit_log_drops_without_retaining() {
+        let req = request(1, Action::Read);
+        let mut log = AuditLog::new(0);
+        log.record(AuditEvent::from_request(
+            &req,
+            Decision::Deny,
+            "no_matching_grant",
+        ))
+        .unwrap();
+        assert!(log.events().is_empty());
+        assert_eq!(log.dropped_events(), 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
