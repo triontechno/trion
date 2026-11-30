@@ -161,6 +161,7 @@ mod tests {
         assert_eq!(
             CpuTimes {
                 user_ns: u64::MAX,
+                nice_ns: 1,
                 ..CpuTimes::default()
             }
             .total_ns(),
