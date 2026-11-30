@@ -9,19 +9,22 @@ fn main() {
 }
 
 fn pci_inventory_with_retry(
-    mut probe: impl FnMut() -> Option<usize>,
+    mut probe: impl FnMut() -> (bool, Option<usize>),
     max_attempts: usize,
     retry_delay: std::time::Duration,
-) -> (bool, usize, usize) {
+) -> (bool, bool, usize, usize) {
+    let mut scheme_available = false;
     for attempt in 1..=max_attempts {
-        if let Some(entries) = probe() {
-            return (true, entries, attempt);
+        let (available, entries) = probe();
+        scheme_available |= available;
+        if let Some(entries) = entries {
+            return (true, true, entries, attempt);
         }
         if attempt < max_attempts {
             std::thread::sleep(retry_delay);
         }
     }
-    (false, 0, max_attempts)
+    (scheme_available, false, 0, max_attempts)
 }
 
 fn daemon(daemon: daemon::Daemon) -> ! {
@@ -52,24 +55,26 @@ fn daemon(daemon: daemon::Daemon) -> ! {
     // that optional device capabilities have been probed.
     // Give the hardware manager and PCI spawner a bounded settling window.
     // A registered but empty scheme is distinct from an unavailable scheme.
-    let (pci_scheme_available, pci_function_entries, pci_inventory_attempts) =
+    let (pci_scheme_available, pci_inventory_complete, pci_function_entries, pci_inventory_attempts) =
         pci_inventory_with_retry(
             || inventory("/scheme/pci"),
             50,
             std::time::Duration::from_millis(100),
         );
-    let (acpi_symbols_available, acpi_symbol_entries, acpi_inventory_attempts) =
+    let (acpi_symbols_available, acpi_inventory_complete, acpi_symbol_entries, acpi_inventory_attempts) =
         pci_inventory_with_retry(
             || inventory("/scheme/acpi/symbols"),
             50,
             std::time::Duration::from_millis(100),
         );
     let hardware_evidence = format!(
-        "TRION-HARDWARE-EVIDENCE 2\npci_scheme_available={}\npci_function_entries={}\npci_inventory_attempts={}\nacpi_symbols_available={}\nacpi_symbol_entries={}\nacpi_inventory_attempts={}\nacpi_device_tree_discovery=delegated_to_hwd\noptional_device_capabilities=not_probed\nnative_ternary_hardware=unverified\n",
+        "TRION-HARDWARE-EVIDENCE 3\npci_scheme_available={}\npci_inventory_complete={}\npci_function_entries={}\npci_inventory_attempts={}\nacpi_symbols_available={}\nacpi_inventory_complete={}\nacpi_symbol_entries={}\nacpi_inventory_attempts={}\nacpi_device_tree_discovery=delegated_to_hwd\noptional_device_capabilities=not_probed\nnative_ternary_hardware=unverified\n",
         pci_scheme_available,
+        pci_inventory_complete,
         pci_function_entries,
         pci_inventory_attempts,
         acpi_symbols_available,
+        acpi_inventory_complete,
         acpi_symbol_entries,
         acpi_inventory_attempts,
     );
@@ -103,10 +108,11 @@ fn count_inventory_entries<T>(
         .ok()
 }
 
-fn inventory(path: &str) -> Option<usize> {
-    std::fs::read_dir(path)
-        .ok()
-        .and_then(count_inventory_entries)
+fn inventory(path: &str) -> (bool, Option<usize>) {
+    match std::fs::read_dir(path) {
+        Ok(entries) => (true, count_inventory_entries(entries)),
+        Err(_) => (false, None),
+    }
 }
 
 #[cfg(test)]
@@ -121,12 +127,12 @@ mod tests {
         let result = pci_inventory_with_retry(
             || {
                 attempts += 1;
-                (attempts >= 3).then_some(7)
+                (attempts >= 3, (attempts >= 3).then_some(7))
             },
             5,
             Duration::ZERO,
         );
-        assert_eq!(result, (true, 7, 3));
+        assert_eq!(result, (true, true, 7, 3));
         assert_eq!(attempts, 3);
     }
 
@@ -136,19 +142,19 @@ mod tests {
         let result = pci_inventory_with_retry(
             || {
                 attempts += 1;
-                None
+                (false, None)
             },
             4,
             Duration::ZERO,
         );
-        assert_eq!(result, (false, 0, 4));
+        assert_eq!(result, (false, false, 0, 4));
         assert_eq!(attempts, 4);
     }
 
     #[test]
     fn pci_inventory_accepts_an_empty_but_registered_scheme() {
-        let result = pci_inventory_with_retry(|| Some(0), 3, Duration::ZERO);
-        assert_eq!(result, (true, 0, 1));
+        let result = pci_inventory_with_retry(|| (true, Some(0)), 3, Duration::ZERO);
+        assert_eq!(result, (true, true, 0, 1));
     }
 
     #[test]
