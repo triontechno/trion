@@ -1,8 +1,8 @@
-# TRION
+# Lex
 
-TRION is an operating-system project exploring balanced-ternary computing and a polished desktop experience.
+Lex is an operating-system project exploring balanced-ternary computing and a polished desktop experience.
 
-The repository has three primary directories — TRION = 3:
+The repository has three primary directories —
 
 - build/ — Redox-derived build system, recipes, toolchain setup, and image generation. The build tool's own source belongs in build/code/.
 - src/ — actual OS source trees, vendored as ordinary tracked files rather than Git submodules.
@@ -12,7 +12,7 @@ Automation lives in .github/ and helper scripts live in scripts/. See mds/archit
 
 ## Adaptive binary/ternary architecture
 
-- [TRION OS architecture specification](mds/architecture/TRION-ARCHITECTURE.md)
+- [Lex OS architecture specification](mds/architecture/TRION-ARCHITECTURE.md)
 - [Phase 2 implementation plan](mds/phases/Phase%202.md)
 - [Phase 2 Stage A specification](mds/phases/Phase%202%20Stage%20A.md)
 - [Phase 2 Stage E — Runtime and Platform Integration](mds/phases/Phase%202%20Stage%20E.md)
@@ -33,7 +33,7 @@ Automation lives in .github/ and helper scripts live in scripts/. See mds/archit
 
 - [Cross-platform strengths and corrected trade-offs](mds/architecture/CROSS-PLATFORM-REQUIREMENTS.md)
 - [Master roadmap — Phases 1–7](mds/phases/ROADMAP.md)
-- [Phase 7 — TRION Native AI](mds/phases/Phase%207.md)
+- [Phase 7 — Lex Native AI](mds/phases/Phase%207.md)
 - [Phase 3 — Core Platform and Hardware Excellence](mds/phases/Phase%203.md)
 
 ## Final project phase
