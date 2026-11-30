@@ -196,28 +196,37 @@ fn daemon(daemon: daemon::Daemon) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::LiveDisk;
+    use super::{LiveDisk, PAGE_SIZE};
 
     #[test]
     fn checked_byte_range_accepts_exact_end_of_disk() {
-        assert_eq!(LiveDisk::checked_byte_range(2, 8, 24), Some((16, 24)));
+        assert_eq!(
+            LiveDisk::checked_byte_range(2, PAGE_SIZE, PAGE_SIZE * 3),
+            Some((PAGE_SIZE * 2, PAGE_SIZE * 3))
+        );
     }
 
     #[test]
     fn checked_byte_range_rejects_out_of_bounds_and_overflow() {
-        assert_eq!(LiveDisk::checked_byte_range(3, 1, 24), None);
+        assert_eq!(
+            LiveDisk::checked_byte_range(3, 1, PAGE_SIZE * 3),
+            None
+        );
         assert_eq!(
             LiveDisk::checked_byte_range(u64::MAX, 1, usize::MAX),
             None
         );
         assert_eq!(
-            LiveDisk::checked_byte_range(0, usize::MAX, 24),
+            LiveDisk::checked_byte_range(0, usize::MAX, PAGE_SIZE * 3),
             None
         );
     }
 
     #[test]
     fn checked_byte_range_accepts_empty_read_at_end() {
-        assert_eq!(LiveDisk::checked_byte_range(3, 0, 24), Some((24, 24)));
+        assert_eq!(
+            LiveDisk::checked_byte_range(3, 0, PAGE_SIZE * 3),
+            Some((PAGE_SIZE * 3, PAGE_SIZE * 3))
+        );
     }
 }
