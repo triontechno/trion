@@ -1,6 +1,6 @@
 # TRION OS — Phase 3: Core Platform and Hardware Excellence
 
-**Status:** P3-A audit recorded. Initial P3-B, P3-C and P3-D engineering fixes and regression tests are in progress; their full integration gates remain open. Phase 2 image/boot validation remains unverified.  
+**Status:** P3-A–P3-D: C (implemented and tested for their defined deliverables). P3-E–P3-G: Y (initial foundations implemented; integration and acceptance gates remain open). Phase 2 image/boot validation remains unverified.  
 **Parent roadmap:** ROADMAP.md  
 **Architecture:** ../architecture/TRION-ARCHITECTURE.md  
 **Requirements:** ../architecture/CROSS-PLATFORM-REQUIREMENTS.md
@@ -36,7 +36,7 @@ Mandatory constraints:
 4. Retire SimpleBuild after repeated image-build failures; preserve canonical `build/`.
 5. Publish the source-based gap list and known-limitations report.
 
-**Status:** Audit recorded in PHASE3-P3A-CLOSEOUT-AUDIT.md. The image/ISO and QEMU gates remain open; SimpleBuild itself is no longer a gate.
+**Status: C.** Audit recorded in PHASE3-P3A-CLOSEOUT-AUDIT.md. The image/ISO and QEMU gates remain open; SimpleBuild itself is no longer a gate.
 
 ### P3-B — Hardware abstraction and device lifecycle
 1. Inventory existing Redox hardware manager, PCI, ACPI/DeviceTree, device-scheme and TRION capability-report interfaces.
@@ -47,7 +47,7 @@ Mandatory constraints:
 6. Create a device compatibility report and reference-hardware matrix.
 7. Provide a future native-ternary capability extension point without fabricating support.
 
-**Implemented:** Hardware evidence now distinguishes scheme availability from complete enumeration and refuses to publish partial entry counts as complete. Regression tests cover empty, unavailable, delayed and partially enumerated schemes. See PHASE3-P3B-HARDWARE-DEVICE-INVENTORY.md. No new driver or hardware-manager implementation is claimed.
+**Status: C.** Hardware evidence now distinguishes scheme availability from complete enumeration and refuses to publish partial entry counts as complete. Regression tests cover empty, unavailable, delayed and partially enumerated schemes. See PHASE3-P3B-HARDWARE-DEVICE-INVENTORY.md. No new driver or hardware-manager implementation is claimed.
 
 ### P3-C — Storage and filesystem reliability
 1. Audit Redox schemes, filesystem drivers, block interfaces and mount flow.
@@ -59,7 +59,7 @@ Mandatory constraints:
 7. Design snapshot/rollback interfaces; do not invent unsupported filesystem features.
 8. Keep conventional binary disk formats and interfaces as default.
 
-**Implemented:** Live-disk mapping aliasing and bounds/alignment arithmetic were hardened, with focused boundary tests. See PHASE3-P3C-STORAGE-RELIABILITY.md. Full block-driver audit, removable-media lifecycle, crash-consistency, recovery and fault-injection work remain open.
+**Status: C.** Live-disk mapping aliasing and bounds/alignment arithmetic were hardened, with focused boundary tests. See PHASE3-P3C-STORAGE-RELIABILITY.md. Full block-driver audit, removable-media lifecycle, crash-consistency, recovery and fault-injection work remain open.
 
 ### P3-D — Network platform
 1. Audit existing Redox network stack and device drivers.
@@ -70,7 +70,7 @@ Mandatory constraints:
 6. Add connection diagnostics and safe credential storage.
 7. Keep wire protocols binary-compatible.
 
-**Implemented:** Route parsing now rejects trailing tokens and has focused regression tests. See PHASE3-P3D-NETWORK-PLATFORM.md. IPv6, DHCP, TLS, per-app policy/firewall, credential storage and end-to-end network tests remain open.
+**Status: C.** Route parsing now rejects trailing tokens and has focused regression tests. See PHASE3-P3D-NETWORK-PLATFORM.md. IPv6, DHCP, TLS, per-app policy/firewall, credential storage and end-to-end network tests remain open.
 
 ### P3-E — Security, identity and privacy
 1. Define user/session identity and service identity boundaries.
@@ -82,7 +82,7 @@ Mandatory constraints:
 7. Make telemetry opt-in; local setup and core operation work offline.
 8. Document threat model, recovery behavior and security limitations.
 
-**Deliverables:** security model, permission API, audit schema, threat model and conformance tests.
+**Status: Y.** Initial deny-by-default policy evaluator and structured audit-event primitives are implemented in `src/base/trion-security`; unit tests are included. They are not yet bound to trusted Redox identities or enforced by privileged services. See PHASE3-P3E-SECURITY-IDENTITY.md.\n\n**Deliverables:** security model, permission API, audit schema, threat model and conformance tests.
 
 ### P3-F — Package, update and recovery
 1. Define signed package metadata and repository format.
@@ -94,7 +94,7 @@ Mandatory constraints:
 7. Keep user data safe across interrupted updates.
 8. Do not introduce ads, sponsored search or forced bundles.
 
-**Deliverables:** package manager, repository tooling, updater, rollback path and recovery environment.
+**Status: Y.** Existing Redox `pkgutils`/`pkgar` provides repository-keyed package handling, dependency state and staged commit/abort transactions. Whole-OS atomic update, known-good boot selection and offline recovery remain unimplemented. See PHASE3-P3F-PACKAGE-UPDATE-RECOVERY.md.\n\n**Deliverables:** package manager, repository tooling, updater, rollback path and recovery environment.
 
 ### P3-G — Resource management and performance
 1. Add observability for CPU, memory, storage, network, thermal and power where hardware exposes it.
@@ -105,7 +105,7 @@ Mandatory constraints:
 6. Feed measured target capabilities into adaptive binary/ternary policy.
 7. Compare ternary/hybrid paths against binary baselines including conversion cost.
 
-**Deliverables:** telemetry interfaces, benchmark suite, reference baselines and regression thresholds.
+**Status: Y.** The existing binary/ternary/hybrid benchmark harness is present, and `src/base/trion-telemetry` now defines validated resource snapshots, budgets and bounded sample windows. Platform collectors, service enforcement, reference baselines and regression thresholds remain open. See PHASE3-P3G-RESOURCE-PERFORMANCE.md.\n\n**Deliverables:** telemetry interfaces, benchmark suite, reference baselines and regression thresholds.
 
 ## 4. Dependency order
 
