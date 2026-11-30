@@ -38,12 +38,14 @@ fn block_read(
     if buf.len() == 0 {
         return Ok(0);
     }
-    let to_copy = usize::try_from(
-        offset.saturating_add(u64::try_from(buf.len()).expect("buf.len() larger than u64"))
-            - offset,
-    )
-    .expect("bytes to copy larger than usize");
-    let mut curr_buf = &mut buf[..to_copy];
+    // The caller supplies a byte offset. Reject overflow rather than silently
+    // shortening a request at the end of the u64 address space.
+    offset
+        .checked_add(u64::try_from(buf.len()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "buffer length exceeds u64")
+        })?)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "byte range overflow"))?;
+    let mut curr_buf = buf;
     let mut curr_offset = offset;
     let blk_size = usize::try_from(blksize).expect("blksize larger than usize");
     let mut total_read = 0;
@@ -224,15 +226,36 @@ impl<T: Disk> DiskWrapper<T> {
         self.disk.size()
     }
 
+    fn checked_block_range(
+        start: u64,
+        byte_len: usize,
+        block_size: u32,
+        limit_blocks: u64,
+    ) -> syscall::Result<(u64, u64)> {
+        if block_size == 0 {
+            return Err(Error::new(EINVAL));
+        }
+        let block_size_usize = usize::try_from(block_size).map_err(|_| Error::new(EOVERFLOW))?;
+        if byte_len % block_size_usize != 0 {
+            return Err(Error::new(EINVAL));
+        }
+        let block_count = u64::try_from(byte_len / block_size_usize)
+            .map_err(|_| Error::new(EOVERFLOW))?;
+        let end = start.checked_add(block_count).ok_or(Error::new(EOVERFLOW))?;
+        if end > limit_blocks {
+            return Err(Error::new(EOVERFLOW));
+        }
+        Ok((start, end))
+    }
+
     pub async fn read(
         &mut self,
         part_num: Option<usize>,
         block: u64,
         buf: &mut [u8],
     ) -> syscall::Result<usize> {
-        if buf.len() as u64 % u64::from(self.disk.block_size()) != 0 {
-            return Err(Error::new(EINVAL));
-        }
+        let block_size = self.disk.block_size();
+        let disk_blocks = self.disk.size() / u64::from(block_size.max(1));
 
         if let Some(part_num) = part_num {
             let part = self
@@ -242,16 +265,19 @@ impl<T: Disk> DiskWrapper<T> {
                 .partitions
                 .get(part_num)
                 .ok_or(syscall::Error::new(EBADF))?;
-
-            if block >= part.size {
-                return Err(syscall::Error::new(EOVERFLOW));
+            Self::checked_block_range(block, buf.len(), block_size, part.size)?;
+            let abs_block = part.start_lba.checked_add(block).ok_or(Error::new(EOVERFLOW))?;
+            let abs_end = part
+                .start_lba
+                .checked_add(part.size)
+                .ok_or(Error::new(EOVERFLOW))?;
+            if abs_end > disk_blocks {
+                return Err(Error::new(EOVERFLOW));
             }
-
-            let abs_block = part.start_lba + block;
-
             self.disk.read(abs_block, buf).await
         } else {
-            self.disk.read(block, buf).await
+            let (start, _) = Self::checked_block_range(block, buf.len(), block_size, disk_blocks)?;
+            self.disk.read(start, buf).await
         }
     }
 
@@ -261,9 +287,8 @@ impl<T: Disk> DiskWrapper<T> {
         block: u64,
         buf: &[u8],
     ) -> syscall::Result<usize> {
-        if buf.len() as u64 % u64::from(self.disk.block_size()) != 0 {
-            return Err(Error::new(EINVAL));
-        }
+        let block_size = self.disk.block_size();
+        let disk_blocks = self.disk.size() / u64::from(block_size.max(1));
 
         if let Some(part_num) = part_num {
             let part = self
@@ -273,16 +298,19 @@ impl<T: Disk> DiskWrapper<T> {
                 .partitions
                 .get(part_num)
                 .ok_or(syscall::Error::new(EBADF))?;
-
-            if block >= part.size {
-                return Err(syscall::Error::new(EOVERFLOW));
+            Self::checked_block_range(block, buf.len(), block_size, part.size)?;
+            let abs_block = part.start_lba.checked_add(block).ok_or(Error::new(EOVERFLOW))?;
+            let abs_end = part
+                .start_lba
+                .checked_add(part.size)
+                .ok_or(Error::new(EOVERFLOW))?;
+            if abs_end > disk_blocks {
+                return Err(Error::new(EOVERFLOW));
             }
-
-            let abs_block = part.start_lba + block;
-
             self.disk.write(abs_block, buf).await
         } else {
-            self.disk.write(block, buf).await
+            let (start, _) = Self::checked_block_range(block, buf.len(), block_size, disk_blocks)?;
+            self.disk.write(start, buf).await
         }
     }
 }
