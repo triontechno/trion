@@ -81,10 +81,7 @@ impl PackageState {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 Ok(PackageState::default())
             }
-            Err(error) => Err(PackageError::FileError(
-                error.raw_os_error(),
-                packages_path,
-            )),
+            Err(error) => Err(PackageError::FileError(error.raw_os_error(), packages_path)),
         }
     }
 
@@ -335,22 +332,21 @@ impl PackageState {
     }
 }
 
-
 /// Replace a metadata file without exposing a partially written destination.
 /// This protects the package-state file itself; it does not make a multi-file
 /// package transaction or whole-system update crash-atomic.
 fn atomic_replace(destination: &Path, contents: &[u8]) -> Result<(), std::io::Error> {
-    let parent = destination
-        .parent()
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "metadata path has no parent"))?;
+    let parent = destination.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "metadata path has no parent",
+        )
+    })?;
     let mut temporary = None;
 
     for _ in 0..32 {
         let id = NEXT_STATE_TEMP_ID.fetch_add(1, AtomicOrdering::Relaxed);
-        let path = parent.join(format!(
-            ".packages.toml.tmp-{}-{id}",
-            std::process::id()
-        ));
+        let path = parent.join(format!(".packages.toml.tmp-{}-{id}", std::process::id()));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => {
                 temporary = Some((path, file));
@@ -442,7 +438,6 @@ mod atomic_persistence_tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
-
 
 #[cfg(test)]
 mod state_read_error_tests {
@@ -663,5 +658,4 @@ mod tests {
         Ok(())
     }
 }
-
 
