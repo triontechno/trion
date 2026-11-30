@@ -214,8 +214,14 @@ mod tests {
 
     fn request(now: u64, action: Action) -> AccessRequest {
         AccessRequest {
-            principal: Principal { kind: PrincipalKind::Service, id: "netd".into() },
-            resource: Resource { kind: ResourceKind::Network, id: "socket:tcp".into() },
+            principal: Principal {
+                kind: PrincipalKind::Service,
+                id: "netd".into(),
+            },
+            resource: Resource {
+                kind: ResourceKind::Network,
+                id: "socket:tcp".into(),
+            },
             action,
             now_unix_secs: now,
         }
@@ -234,22 +240,34 @@ mod tests {
 
     #[test]
     fn empty_policy_denies_by_default() {
-        assert_eq!(AuthorizationPolicy::new().authorize(&request(1, Action::Read)), Decision::Deny);
+        assert_eq!(
+            AuthorizationPolicy::new().authorize(&request(1, Action::Read)),
+            Decision::Deny
+        );
     }
 
     #[test]
     fn exact_active_grant_allows_only_declared_action() {
         let mut policy = AuthorizationPolicy::new();
         policy.add_grant(grant()).unwrap();
-        assert_eq!(policy.authorize(&request(99, Action::Read)), Decision::Allow);
-        assert_eq!(policy.authorize(&request(99, Action::Execute)), Decision::Deny);
+        assert_eq!(
+            policy.authorize(&request(99, Action::Read)),
+            Decision::Allow
+        );
+        assert_eq!(
+            policy.authorize(&request(99, Action::Execute)),
+            Decision::Deny
+        );
     }
 
     #[test]
     fn expired_and_revoked_grants_deny() {
         let mut policy = AuthorizationPolicy::new();
         policy.add_grant(grant()).unwrap();
-        assert_eq!(policy.authorize(&request(100, Action::Read)), Decision::Deny);
+        assert_eq!(
+            policy.authorize(&request(100, Action::Read)),
+            Decision::Deny
+        );
         policy.revoke("grant-1").unwrap();
         assert_eq!(policy.authorize(&request(1, Action::Read)), Decision::Deny);
     }
@@ -258,7 +276,10 @@ mod tests {
     fn duplicate_and_unknown_grant_operations_are_rejected() {
         let mut policy = AuthorizationPolicy::new();
         policy.add_grant(grant()).unwrap();
-        assert_eq!(policy.add_grant(grant()), Err(PolicyError::DuplicateGrantId));
+        assert_eq!(
+            policy.add_grant(grant()),
+            Err(PolicyError::DuplicateGrantId)
+        );
         assert_eq!(policy.revoke("missing"), Err(PolicyError::UnknownGrant));
     }
 
