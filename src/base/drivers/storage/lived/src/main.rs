@@ -40,7 +40,9 @@ impl LiveDisk {
             })
             .map_err(|err| anyhow!("failed to mmap livedisk: {}", err))?;
 
-            std::slice::from_raw_parts_mut(base as *mut u8, size)
+            // The mapping is read-only. Construct an immutable slice directly;
+            // creating a mutable slice would violate Rust's aliasing rules.
+            std::slice::from_raw_parts(base as *const u8, size)
         };
 
         Ok(LiveDisk {
@@ -60,37 +62,57 @@ impl Disk for LiveDisk {
     }
 
     async fn read(&mut self, mut block: u64, buffer: &mut [u8]) -> syscall::Result<usize> {
-        if block as usize * PAGE_SIZE + buffer.len() > self.original.len() {
+        let start = usize::try_from(block)
+            .ok()
+            .and_then(|block| block.checked_mul(PAGE_SIZE))
+            .ok_or_else(|| syscall::Error::new(EINVAL))?;
+        let end = start
+            .checked_add(buffer.len())
+            .ok_or_else(|| syscall::Error::new(EINVAL))?;
+        if end > self.original.len() {
             return Err(syscall::Error::new(EINVAL));
         }
+
         for chunk in buffer.chunks_mut(PAGE_SIZE) {
-            let offset = block as usize * PAGE_SIZE;
+            let offset = usize::try_from(block)
+                .ok()
+                .and_then(|block| block.checked_mul(PAGE_SIZE))
+                .ok_or_else(|| syscall::Error::new(EINVAL))?;
             match self.overlay.get(&block) {
-                Some(overlay) => {
-                    chunk.copy_from_slice(&overlay[..chunk.len()]);
-                }
-                None => {
-                    chunk.copy_from_slice(&self.original[offset..offset + chunk.len()]);
-                }
+                Some(overlay) => chunk.copy_from_slice(&overlay[..chunk.len()]),
+                None => chunk.copy_from_slice(&self.original[offset..offset + chunk.len()]),
             }
-            block += 1;
+            block = block.checked_add(1).ok_or_else(|| syscall::Error::new(EINVAL))?;
         }
         Ok(buffer.len())
     }
 
     async fn write(&mut self, mut block: u64, buffer: &[u8]) -> syscall::Result<usize> {
-        if block as usize * PAGE_SIZE + buffer.len() > self.original.len() {
+        let start = usize::try_from(block)
+            .ok()
+            .and_then(|block| block.checked_mul(PAGE_SIZE))
+            .ok_or_else(|| syscall::Error::new(EINVAL))?;
+        let end = start
+            .checked_add(buffer.len())
+            .ok_or_else(|| syscall::Error::new(EINVAL))?;
+        if end > self.original.len() {
             return Err(syscall::Error::new(EINVAL));
         }
+
         for chunk in buffer.chunks(PAGE_SIZE) {
-            self.overlay.entry(block).or_insert_with(|| {
-                let offset = block as usize * PAGE_SIZE;
-                self.original[offset..offset + PAGE_SIZE]
-                    .to_vec()
-                    .into_boxed_slice()
-            })[..chunk.len()]
+            let offset = usize::try_from(block)
+                .ok()
+                .and_then(|block| block.checked_mul(PAGE_SIZE))
+                .ok_or_else(|| syscall::Error::new(EINVAL))?;
+            self.overlay
+                .entry(block)
+                .or_insert_with(|| {
+                    self.original[offset..offset + PAGE_SIZE]
+                        .to_vec()
+                        .into_boxed_slice()
+                })[..chunk.len()]
                 .copy_from_slice(chunk);
-            block += 1;
+            block = block.checked_add(1).ok_or_else(|| syscall::Error::new(EINVAL))?;
         }
         Ok(buffer.len())
     }
