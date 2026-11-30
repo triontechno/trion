@@ -20,7 +20,11 @@ struct LiveDisk {
 }
 
 impl LiveDisk {
-    fn checked_byte_range(block: u64, length: usize, capacity: usize) -> Option<(usize, usize)> {
+    fn checked_byte_range(
+        block: u64,
+        length: usize,
+        capacity: usize,
+    ) -> Option<(usize, usize)> {
         let start = usize::try_from(block).ok()?.checked_mul(PAGE_SIZE)?;
         let end = start.checked_add(length)?;
         (end <= capacity).then_some((start, end))
@@ -87,7 +91,9 @@ impl Disk for LiveDisk {
                 Some(overlay) => chunk.copy_from_slice(&overlay[..chunk.len()]),
                 None => chunk.copy_from_slice(&self.original[offset..offset + chunk.len()]),
             }
-            block = block.checked_add(1).ok_or_else(|| syscall::Error::new(EINVAL))?;
+            block = block
+                .checked_add(1)
+                .ok_or_else(|| syscall::Error::new(EINVAL))?;
         }
         Ok(buffer.len())
     }
@@ -200,8 +206,14 @@ mod tests {
     #[test]
     fn checked_byte_range_rejects_out_of_bounds_and_overflow() {
         assert_eq!(LiveDisk::checked_byte_range(3, 1, 24), None);
-        assert_eq!(LiveDisk::checked_byte_range(u64::MAX, 1, usize::MAX), None);
-        assert_eq!(LiveDisk::checked_byte_range(0, usize::MAX, 24), None);
+        assert_eq!(
+            LiveDisk::checked_byte_range(u64::MAX, 1, usize::MAX),
+            None
+        );
+        assert_eq!(
+            LiveDisk::checked_byte_range(0, usize::MAX, 24),
+            None
+        );
     }
 
     #[test]
