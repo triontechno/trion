@@ -2682,14 +2682,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "trion-security"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "trion-telemetry"
 version = "0.1.0"
 dependencies = [
