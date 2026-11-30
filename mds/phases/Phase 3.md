@@ -11,7 +11,9 @@ Build the dependable platform layer that turns Phase 2's native execution founda
 
 Phase 3 prioritizes reliability, device breadth, data integrity, networking, security, updates, recovery and measurable performance. It is not the final desktop-polish phase or an AI-first phase.
 
-The C/Y labels describe each workstream's defined implementation increment, not completion of the global Phase 3 exit criteria in section 6. Those exit criteria remain authoritative.\n\n## 2. Baseline and constraints
+The C/Y labels describe each workstream's defined implementation increment, not completion of the global Phase 3 exit criteria in section 6. Those exit criteria remain authoritative.
+
+## 2. Baseline and constraints
 
 The Phase 2 implementation claims and validation status are separate. Host Rust/fuzz/benchmark CI has passed on the recorded main baseline, but a successful desktop image, ISO and QEMU boot have not been verified.
 
@@ -82,7 +84,9 @@ Mandatory constraints:
 7. Make telemetry opt-in; local setup and core operation work offline.
 8. Document threat model, recovery behavior and security limitations.
 
-**Status: Y.** Initial deny-by-default policy evaluator and structured audit-event primitives are implemented in `src/base/trion-security`; unit tests are included. PR #37 adds a bounded in-memory audit buffer with validation and eviction accounting. These primitives are not yet bound to trusted Redox identities or enforced by privileged services. See PHASE3-P3E-SECURITY-IDENTITY.md.\n\n**Deliverables:** security model, permission API, audit schema, threat model and conformance tests.
+**Status: Y.** Initial deny-by-default policy evaluator and structured audit-event primitives are implemented in `src/base/trion-security`; unit tests are included. PR #37 adds a bounded in-memory audit buffer with validation and eviction accounting. These primitives are not yet bound to trusted Redox identities or enforced by privileged services. See PHASE3-P3E-SECURITY-IDENTITY.md.
+
+**Deliverables:** security model, permission API, audit schema, threat model and conformance tests.
 
 ### P3-F — Package, update and recovery
 1. Define signed package metadata and repository format.
@@ -94,7 +98,9 @@ Mandatory constraints:
 7. Keep user data safe across interrupted updates.
 8. Do not introduce ads, sponsored search or forced bundles.
 
-**Status: Y.** Existing Redox `pkgutils`/`pkgar` provides repository-keyed package handling, dependency state and staged commit/abort transactions. PR #37 hardens package-state metadata replacement with a flushed temporary file and atomic rename; this is not a whole-package or whole-OS crash-atomic transaction. Whole-OS atomic update, known-good boot selection and offline recovery remain unimplemented. See PHASE3-P3F-PACKAGE-UPDATE-RECOVERY.md.\n\n**Deliverables:** package manager, repository tooling, updater, rollback path and recovery environment.
+**Status: Y.** Existing Redox `pkgutils`/`pkgar` provides repository-keyed package handling, dependency state and staged commit/abort transactions. PR #37 hardens package-state metadata replacement with a flushed temporary file and atomic rename; this is not a whole-package or whole-OS crash-atomic transaction. Whole-OS atomic update, known-good boot selection and offline recovery remain unimplemented. See PHASE3-P3F-PACKAGE-UPDATE-RECOVERY.md.
+
+**Deliverables:** package manager, repository tooling, updater, rollback path and recovery environment.
 
 ### P3-G — Resource management and performance
 1. Add observability for CPU, memory, storage, network, thermal and power where hardware exposes it.
@@ -105,7 +111,9 @@ Mandatory constraints:
 6. Feed measured target capabilities into adaptive binary/ternary policy.
 7. Compare ternary/hybrid paths against binary baselines including conversion cost.
 
-**Status: Y.** The existing binary/ternary/hybrid benchmark harness is present, and `src/base/trion-telemetry` now defines validated resource snapshots, budgets and bounded sample windows. A live CPU collector now reads `/scheme/sys/stat` and is exposed at `/scheme/trion/telemetry`; other platform collectors, service-budget enforcement, reference baselines and regression thresholds remain open. See PHASE3-P3G-RESOURCE-PERFORMANCE.md.\n\n**Deliverables:** telemetry interfaces, benchmark suite, reference baselines and regression thresholds.
+**Status: Y.** The existing binary/ternary/hybrid benchmark harness is present, and `src/base/trion-telemetry` now defines validated resource snapshots, budgets and bounded sample windows. A live CPU collector now reads `/scheme/sys/stat` and is exposed at `/scheme/trion/telemetry`; other platform collectors, service-budget enforcement, reference baselines and regression thresholds remain open. See PHASE3-P3G-RESOURCE-PERFORMANCE.md.
+
+**Deliverables:** telemetry interfaces, benchmark suite, reference baselines and regression thresholds.
 
 ## 4. Dependency order
 
