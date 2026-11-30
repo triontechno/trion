@@ -1,5 +1,4 @@
 use redox_scheme::scheme::SchemeSync;
-use trion_telemetry::{redox::RedoxSysStatCollector, ResourceSnapshot};
 use redox_scheme::{CallerCtx, OpenResult};
 use scheme_utils::FpathWriter;
 use syscall::data::Stat;
@@ -7,13 +6,20 @@ use syscall::dirent::{DirEntry, DirentBuf, DirentKind};
 use syscall::error::{Error, Result, EACCES, EBADF, EIO, EISDIR, ENOENT, ENOTDIR};
 use syscall::flag::{MODE_DIR, MODE_FILE, O_DIRECTORY, O_RDWR, O_WRONLY};
 use syscall::schemev2::NewFdFlags;
+use trion_telemetry::redox::RedoxSysStatCollector;
+use trion_telemetry::ResourceSnapshot;
 
 const ROOT_ID: usize = 1;
 const CAPABILITIES_ID: usize = 2;
 const RUNTIME_POLICY_ID: usize = 3;
 const HARDWARE_EVIDENCE_ID: usize = 4;
 const TELEMETRY_ID: usize = 5;
-const FILE_NAMES: &[&str] = &["capabilities", "runtime-policy", "hardware-evidence", "telemetry"];
+const FILE_NAMES: &[&str] = &[
+    "capabilities",
+    "runtime-policy",
+    "hardware-evidence",
+    "telemetry",
+];
 
 pub struct CapabilityScheme {
     capabilities: Vec<u8>,
@@ -295,7 +301,10 @@ mod tests {
         let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
         let ctx = caller();
         let initial = scheme.telemetry_report.clone();
-        assert_eq!(scheme.fsize(TELEMETRY_ID, &ctx).unwrap(), initial.len() as u64);
+        assert_eq!(
+            scheme.fsize(TELEMETRY_ID, &ctx).unwrap(),
+            initial.len() as u64
+        );
         let mut stat = unsafe { std::mem::zeroed::<Stat>() };
         scheme.fstat(TELEMETRY_ID, &mut stat, &ctx).unwrap();
         assert_eq!(stat.st_size, initial.len() as u64);
