@@ -96,13 +96,13 @@ fn daemon(daemon: daemon::Daemon) -> ! {
         .expect("trion-capd: failed to process scheme requests");
 }
 
-/// Return whether a Redox scheme directory is available and how many entries
-/// it currently publishes. A missing scheme is reported, never guessed.
+/// Count a fully enumerated Redox scheme directory. A missing scheme and a
+/// partially enumerated directory are represented separately by inventory().
 fn count_inventory_entries<T>(
     entries: impl Iterator<Item = std::io::Result<T>>,
 ) -> Option<usize> {
     // A partial count is misleading: any per-entry I/O error makes this
-    // observation unavailable rather than silently under-reporting devices.
+    // inventory incomplete rather than silently under-reporting devices.
     entries
         .try_fold(0usize, |count, entry| entry.map(|_| count + 1))
         .ok()
@@ -155,6 +155,12 @@ mod tests {
     fn pci_inventory_accepts_an_empty_but_registered_scheme() {
         let result = pci_inventory_with_retry(|| (true, Some(0)), 3, Duration::ZERO);
         assert_eq!(result, (true, true, 0, 1));
+    }
+
+    #[test]
+    fn pci_inventory_distinguishes_partial_enumeration_from_missing_scheme() {
+        let result = pci_inventory_with_retry(|| (true, None), 2, Duration::ZERO);
+        assert_eq!(result, (true, false, 0, 2));
     }
 
     #[test]
