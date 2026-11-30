@@ -1,6 +1,6 @@
 # TRION OS — Phase 3: Core Platform and Hardware Excellence
 
-**Status:** In progress — P3-A audit recorded; P3-B hardware/device source inventory and contract design underway. Phase 2 image/boot validation remains an explicit open limitation.  
+**Status:** P3-A audit recorded. Initial P3-B, P3-C and P3-D engineering fixes and regression tests are in progress; their full integration gates remain open. Phase 2 image/boot validation remains unverified.  
 **Parent roadmap:** ROADMAP.md  
 **Architecture:** ../architecture/TRION-ARCHITECTURE.md  
 **Requirements:** ../architecture/CROSS-PLATFORM-REQUIREMENTS.md
@@ -47,7 +47,7 @@ Mandatory constraints:
 6. Create a device compatibility report and reference-hardware matrix.
 7. Provide a future native-ternary capability extension point without fabricating support.
 
-**Current work:** Source inventory and interface-contract proposal are documented in PHASE3-P3B-HARDWARE-DEVICE-INVENTORY.md. This is not a claim of new driver or hardware-manager implementation.
+**Implemented:** Hardware evidence now distinguishes scheme availability from complete enumeration and refuses to publish partial entry counts as complete. Regression tests cover empty, unavailable, delayed and partially enumerated schemes. See PHASE3-P3B-HARDWARE-DEVICE-INVENTORY.md. No new driver or hardware-manager implementation is claimed.
 
 ### P3-C — Storage and filesystem reliability
 1. Audit Redox schemes, filesystem drivers, block interfaces and mount flow.
@@ -59,7 +59,7 @@ Mandatory constraints:
 7. Design snapshot/rollback interfaces; do not invent unsupported filesystem features.
 8. Keep conventional binary disk formats and interfaces as default.
 
-**Deliverables:** storage architecture, filesystem reliability matrix, recovery utilities and fault-injection tests.
+**Implemented:** Live-disk mapping aliasing and bounds/alignment arithmetic were hardened, with focused boundary tests. See PHASE3-P3C-STORAGE-RELIABILITY.md. Full block-driver audit, removable-media lifecycle, crash-consistency, recovery and fault-injection work remain open.
 
 ### P3-D — Network platform
 1. Audit existing Redox network stack and device drivers.
@@ -70,7 +70,7 @@ Mandatory constraints:
 6. Add connection diagnostics and safe credential storage.
 7. Keep wire protocols binary-compatible.
 
-**Deliverables:** network service, configuration interface, protocol coverage report and security tests.
+**Implemented:** Route parsing now rejects trailing tokens and has focused regression tests. See PHASE3-P3D-NETWORK-PLATFORM.md. IPv6, DHCP, TLS, per-app policy/firewall, credential storage and end-to-end network tests remain open.
 
 ### P3-E — Security, identity and privacy
 1. Define user/session identity and service identity boundaries.
@@ -110,8 +110,9 @@ Mandatory constraints:
 ## 4. Dependency order
 
 1. P3-A repository/Phase 2 audit (recorded; image/boot gap remains).
-2. P3-B hardware/device source inventory and contract design.
-3. P3-C storage and P3-D networking, coordinated with device interfaces.
+2. P3-B hardware inventory correctness and device contract validation.
+3. P3-C storage bounds, crash-consistency and removable-media reliability.
+4. P3-D protocol expansion and network security, coordinated with device interfaces.
 4. P3-E security/identity contracts across services.
 5. P3-F package/update/recovery after storage and trust foundations.
 6. P3-G instrumentation throughout; final baseline after integration.
@@ -146,9 +147,10 @@ Phase 3 is complete only when:
 - System UI and bundled apps contain no ads or sponsored placements.
 - Release blockers are fixed or explicitly scoped out with documented reasons.
 
-## 7. First implementation tasks
+## 7. Next implementation gates
 
-1. Complete P3-B's source inventory against the actual Redox hardware manager, PCI spawner, ACPI/DeviceTree schemes and existing TRION capability daemon.
-2. Convert the inventory into versioned, capability-scoped device contracts without inventing unsupported kernel APIs.
-3. Add tests for the contract/schema and conservative unknown/unavailable states.
-4. Continue Phase 2 canonical image/boot validation as a separate track; do not let its failure block source-only P3-B design work or claim that the gate passed.
+1. Run and pass the new Redox workspace tests, formatting and Clippy checks for trion-capd, lived and netstack.
+2. Complete the remaining P3-B source audit and reference-device matrix; do not infer driver readiness from scheme inventory.
+3. Complete P3-C block/partition bounds audit and fault-injection coverage.
+4. Complete P3-D IPv6, DHCP, TLS and network-policy integration with end-to-end tests.
+5. Continue Phase 2 canonical image/boot validation separately; do not claim the gate passed until an image is built and booted.
