@@ -137,6 +137,15 @@ jobs:
       - name: Lint capability services
         run: cargo +nightly clippy --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check -p trion-security -p trion-telemetry --all-targets --no-deps -- -D warnings
 
+      - name: Test package metadata persistence without network integration tests
+        run: cargo test --manifest-path src/pkgutils/Cargo.toml -p redox-pkg --lib --no-default-features
+
+      - name: Check package manager formatting
+        run: cargo fmt --manifest-path src/pkgutils/Cargo.toml --all -- --check
+
+      - name: Lint package metadata library
+        run: cargo clippy --manifest-path src/pkgutils/Cargo.toml -p redox-pkg --lib --no-default-features -- -D warnings
+
       - name: Run comparative benchmark correctness gate
         run: cargo run --manifest-path ternary/benchmarks/Cargo.toml --release
 
