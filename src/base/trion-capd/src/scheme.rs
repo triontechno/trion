@@ -1,5 +1,5 @@
 use redox_scheme::scheme::SchemeSync;
-use trion_telemetry::redox::RedoxSysStatCollector;
+use trion_telemetry::{redox::RedoxSysStatCollector, ResourceSnapshot};
 use redox_scheme::{CallerCtx, OpenResult};
 use scheme_utils::FpathWriter;
 use syscall::data::Stat;
@@ -20,29 +20,48 @@ pub struct CapabilityScheme {
     runtime_policy: Vec<u8>,
     hardware_evidence: Vec<u8>,
     telemetry: RedoxSysStatCollector,
+    telemetry_report: Vec<u8>,
 }
 
 impl CapabilityScheme {
     pub fn new(capabilities: String, runtime_policy: String, hardware_evidence: String) -> Self {
+        let telemetry_report = serde_json::to_vec(&ResourceSnapshot {
+            timestamp_ns: 0,
+            cpu_utilization_bps: None,
+            memory_used_bytes: None,
+            memory_total_bytes: None,
+            storage_read_bytes: None,
+            storage_written_bytes: None,
+            network_rx_bytes: None,
+            network_tx_bytes: None,
+            temperature_millicelsius: None,
+            power_milliwatts: None,
+        })
+        .expect("empty telemetry snapshot must serialize");
+
         Self {
             capabilities: capabilities.into_bytes(),
             runtime_policy: runtime_policy.into_bytes(),
             hardware_evidence: hardware_evidence.into_bytes(),
             telemetry: RedoxSysStatCollector::new(),
+            telemetry_report,
         }
     }
 
-    fn content(&mut self, id: usize) -> Result<Vec<u8>> {
+    fn content(&self, id: usize) -> Result<Vec<u8>> {
         match id {
             CAPABILITIES_ID => Ok(self.capabilities.clone()),
             RUNTIME_POLICY_ID => Ok(self.runtime_policy.clone()),
             HARDWARE_EVIDENCE_ID => Ok(self.hardware_evidence.clone()),
-            TELEMETRY_ID => {
-                let snapshot = self.telemetry.collect().map_err(|_| Error::new(EIO))?;
-                serde_json::to_vec(&snapshot).map_err(|_| Error::new(EIO))
-            }
+            TELEMETRY_ID => Ok(self.telemetry_report.clone()),
             _ => Err(Error::new(EBADF)),
         }
+    }
+
+    fn refresh_telemetry(&mut self) -> Result<()> {
+        let snapshot = self.telemetry.collect().map_err(|_| Error::new(EIO))?;
+        self.telemetry_report = serde_json::to_vec(&snapshot).map_err(|_| Error::new(EIO))?;
+        Ok(())
     }
 }
 
@@ -106,6 +125,11 @@ impl SchemeSync for CapabilityScheme {
     ) -> Result<usize> {
         if id == ROOT_ID {
             return Err(Error::new(EISDIR));
+        }
+        // Refresh only at the beginning of a read. Metadata operations such as
+        // fstat/fsize/fcntl must not consume CPU samples or distort utilization.
+        if id == TELEMETRY_ID && offset == 0 {
+            self.refresh_telemetry()?;
         }
         let content = self.content(id)?;
         let Ok(start) = usize::try_from(offset) else {
@@ -250,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn directory_lists_only_the_three_read_only_reports() {
+    fn directory_lists_all_read_only_reports() {
         let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
         let mut bytes = [0u8; 256];
         let header_size = std::mem::size_of::<syscall::dirent::DirentHeader>() as u16;
@@ -262,7 +286,7 @@ mod tests {
             entry.unwrap();
             entry_count += 1;
         }
-        assert_eq!(entry_count, FILE_NAMES.len());
+        assert_eq!(entry_count, 4);\n        assert_eq!(FILE_NAMES.len(), 4);
     }
 
     #[test]
