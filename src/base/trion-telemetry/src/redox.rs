@@ -23,15 +23,13 @@ impl CpuTimes {
         self.user_ns
             .checked_add(self.nice_ns)?
             .checked_add(self.kernel_ns)?
-            .checked_add(self.idle_ns)?
-            .checked_add(0)
+            .checked_add(self.idle_ns)
     }
 
     pub fn busy_ns(self) -> Option<u64> {
         self.user_ns
             .checked_add(self.nice_ns)?
-            .checked_add(self.kernel_ns)?
-            .checked_add(0)
+            .checked_add(self.kernel_ns)
     }
 
     /// Calculate utilization from two cumulative samples.
