@@ -1,9 +1,10 @@
 use redox_scheme::scheme::SchemeSync;
+use trion_telemetry::redox::RedoxSysStatCollector;
 use redox_scheme::{CallerCtx, OpenResult};
 use scheme_utils::FpathWriter;
 use syscall::data::Stat;
 use syscall::dirent::{DirEntry, DirentBuf, DirentKind};
-use syscall::error::{Error, Result, EACCES, EBADF, EISDIR, ENOENT, ENOTDIR};
+use syscall::error::{Error, Result, EACCES, EBADF, EIO, EISDIR, ENOENT, ENOTDIR};
 use syscall::flag::{MODE_DIR, MODE_FILE, O_DIRECTORY, O_RDWR, O_WRONLY};
 use syscall::schemev2::NewFdFlags;
 
@@ -11,12 +12,14 @@ const ROOT_ID: usize = 1;
 const CAPABILITIES_ID: usize = 2;
 const RUNTIME_POLICY_ID: usize = 3;
 const HARDWARE_EVIDENCE_ID: usize = 4;
-const FILE_NAMES: &[&str] = &["capabilities", "runtime-policy", "hardware-evidence"];
+const TELEMETRY_ID: usize = 5;
+const FILE_NAMES: &[&str] = &["capabilities", "runtime-policy", "hardware-evidence", "telemetry"];
 
 pub struct CapabilityScheme {
     capabilities: Vec<u8>,
     runtime_policy: Vec<u8>,
     hardware_evidence: Vec<u8>,
+    telemetry: RedoxSysStatCollector,
 }
 
 impl CapabilityScheme {
@@ -25,14 +28,19 @@ impl CapabilityScheme {
             capabilities: capabilities.into_bytes(),
             runtime_policy: runtime_policy.into_bytes(),
             hardware_evidence: hardware_evidence.into_bytes(),
+            telemetry: RedoxSysStatCollector::new(),
         }
     }
 
-    fn content(&self, id: usize) -> Result<&[u8]> {
+    fn content(&mut self, id: usize) -> Result<Vec<u8>> {
         match id {
-            CAPABILITIES_ID => Ok(&self.capabilities),
-            RUNTIME_POLICY_ID => Ok(&self.runtime_policy),
-            HARDWARE_EVIDENCE_ID => Ok(&self.hardware_evidence),
+            CAPABILITIES_ID => Ok(self.capabilities.clone()),
+            RUNTIME_POLICY_ID => Ok(self.runtime_policy.clone()),
+            HARDWARE_EVIDENCE_ID => Ok(self.hardware_evidence.clone()),
+            TELEMETRY_ID => {
+                let snapshot = self.telemetry.collect().map_err(|_| Error::new(EIO))?;
+                serde_json::to_vec(&snapshot).map_err(|_| Error::new(EIO))
+            }
             _ => Err(Error::new(EBADF)),
         }
     }
@@ -78,6 +86,7 @@ impl SchemeSync for CapabilityScheme {
             "capabilities" => CAPABILITIES_ID,
             "runtime-policy" => RUNTIME_POLICY_ID,
             "hardware-evidence" => HARDWARE_EVIDENCE_ID,
+            "telemetry" => TELEMETRY_ID,
             _ => return Err(Error::new(ENOENT)),
         };
 
@@ -166,6 +175,7 @@ impl SchemeSync for CapabilityScheme {
             CAPABILITIES_ID => "trion:capabilities",
             RUNTIME_POLICY_ID => "trion:runtime-policy",
             HARDWARE_EVIDENCE_ID => "trion:hardware-evidence",
+            TELEMETRY_ID => "trion:telemetry",
             _ => return Err(Error::new(EBADF)),
         };
         FpathWriter::with(buf, path, |_| Ok(()))
