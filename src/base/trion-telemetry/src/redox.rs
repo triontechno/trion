@@ -15,7 +15,7 @@ pub struct CpuTimes {
     pub nice_ns: u64,
     pub kernel_ns: u64,
     pub idle_ns: u64,
-    pub irq_ns: u64,
+    /// Interrupt count (an event counter, not elapsed CPU time).\n    pub irq_count: u64,
 }
 
 impl CpuTimes {
@@ -24,14 +24,14 @@ impl CpuTimes {
             .checked_add(self.nice_ns)?
             .checked_add(self.kernel_ns)?
             .checked_add(self.idle_ns)?
-            .checked_add(self.irq_ns)
+            .checked_add(0)
     }
 
     pub fn busy_ns(self) -> Option<u64> {
         self.user_ns
             .checked_add(self.nice_ns)?
             .checked_add(self.kernel_ns)?
-            .checked_add(self.irq_ns)
+            .checked_add(0)
     }
 
     /// Calculate utilization from two cumulative samples.
@@ -73,7 +73,7 @@ pub fn parse_cpu_times(stat: &str) -> Option<CpuTimes> {
         nice_ns: next()?,
         kernel_ns: next()?,
         idle_ns: next()?,
-        irq_ns: next()?,
+        irq_count: next()?,
     })
 }
 
@@ -149,7 +149,7 @@ mod tests {
                 nice_ns: 20,
                 kernel_ns: 30,
                 idle_ns: 50,
-                irq_ns: 10,
+                irq_count: 10,
             })
         );
     }
