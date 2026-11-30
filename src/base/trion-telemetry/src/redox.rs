@@ -15,7 +15,8 @@ pub struct CpuTimes {
     pub nice_ns: u64,
     pub kernel_ns: u64,
     pub idle_ns: u64,
-    /// Interrupt count (an event counter, not elapsed CPU time).\n    pub irq_count: u64,
+    /// Interrupt count (an event counter, not elapsed CPU time).
+    pub irq_count: u64,
 }
 
 impl CpuTimes {
