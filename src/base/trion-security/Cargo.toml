@@ -1,0 +1,14 @@
+[package]
+name = "trion-security"
+description = "TRION capability authorization and structured audit primitives"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

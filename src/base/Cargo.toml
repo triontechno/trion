@@ -17,6 +17,8 @@ members = [
     "randd",
     "trion-capd",
     "trion-cap-check",
+    "trion-security",
+    "trion-telemetry",
     "scheme-utils",
     "zerod",
 

@@ -126,16 +126,16 @@ jobs:
           components: rustfmt, clippy
 
       - name: Test Redox capability services
-        run: cargo +nightly test --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check
+        run: cargo +nightly test --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check -p trion-security -p trion-telemetry
 
       - name: Check Redox capability services
-        run: cargo +nightly check --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check
+        run: cargo +nightly check --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check -p trion-security -p trion-telemetry
 
       - name: Check capability-service formatting
-        run: cargo +nightly fmt --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check -- --check
+        run: cargo +nightly fmt --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check -p trion-security -p trion-telemetry -- --check
 
       - name: Lint capability services
-        run: cargo +nightly clippy --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check --all-targets --no-deps -- -D warnings
+        run: cargo +nightly clippy --manifest-path src/base/Cargo.toml -p trion-capd -p trion-cap-check -p trion-security -p trion-telemetry --all-targets --no-deps -- -D warnings
 
       - name: Run comparative benchmark correctness gate
         run: cargo run --manifest-path ternary/benchmarks/Cargo.toml --release
