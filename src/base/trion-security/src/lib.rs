@@ -209,9 +209,10 @@ impl AuditEvent {
         }
         if self.reason.is_empty()
             || self.reason.len() > 64
-            || !self.reason.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
-            })
+            || !self
+                .reason
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
         {
             return Err(AuditError::InvalidReasonCode);
         }
@@ -324,8 +325,12 @@ mod tests {
         for timestamp in 1..=3 {
             let mut req = request(timestamp, Action::Read);
             req.now_unix_secs = timestamp;
-            log.record(AuditEvent::from_request(&req, Decision::Deny, "no_matching_grant"))
-                .unwrap();
+            log.record(AuditEvent::from_request(
+                &req,
+                Decision::Deny,
+                "no_matching_grant",
+            ))
+            .unwrap();
         }
         assert_eq!(log.events().len(), 2);
         assert_eq!(log.events().front().unwrap().timestamp_unix_secs, 2);
@@ -346,13 +351,16 @@ mod tests {
     fn zero_capacity_audit_log_drops_without_retaining() {
         let req = request(1, Action::Read);
         let mut log = AuditLog::new(0);
-        log.record(AuditEvent::from_request(&req, Decision::Deny, "no_matching_grant"))
-            .unwrap();
+        log.record(AuditEvent::from_request(
+            &req,
+            Decision::Deny,
+            "no_matching_grant",
+        ))
+        .unwrap();
         assert!(log.events().is_empty());
         assert_eq!(log.dropped_events(), 1);
     }
 }
-
 
 /// Validation failures for retained audit events.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
