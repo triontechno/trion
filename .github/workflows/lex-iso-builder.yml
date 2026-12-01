@@ -9,6 +9,7 @@ on:
       - "build/config/desktop-minimal.toml"
       - "build/recipes/**"
       - "build/mk/**"
+      - "build/podman/**"
       - "build/Makefile"
       - ".github/workflows/lex-iso-builder.yml"
   push:
@@ -19,8 +20,10 @@ on:
       - "build/config/desktop-minimal.toml"
       - "build/recipes/**"
       - "build/mk/**"
+      - "build/podman/**"
       - "build/Makefile"
       - ".github/workflows/lex-iso-builder.yml"
+
   workflow_dispatch:
 
 permissions:
