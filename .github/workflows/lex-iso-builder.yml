@@ -43,9 +43,27 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install host build dependencies
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y podman fuse3 libfuse3-dev pkg-config zstd nasm
+          set -euo pipefail
+          run_smart() {
+            local label="$1"; shift
+            local log status
+            log="$(mktemp)"
+            if "$@" >"$log" 2>&1; then
+              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" || true
+              echo "::notice::$label: success"
+              rm -f "$log"
+            else
+              status=$?
+              echo "::error::$label failed (exit $status)"
+              cat "$log"
+              rm -f "$log"
+              return "$status"
+            fi
+          }
+          run_smart "Update package indexes" sudo apt-get update -qq
+          run_smart "Install build dependencies" sudo apt-get install -y -qq podman fuse3 libfuse3-dev pkg-config zstd nasm
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -75,17 +93,28 @@ jobs:
           COOKBOOK_VERBOSE: "false"
           COOKBOOK_COMPRESSED: "true"
           COOKBOOK_WEB: "true"
+        shell: bash
         run: |
           set -euo pipefail
-          make -C build \
+          LOG="$(mktemp)"
+          if make -C build \
             ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 \
             PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
             PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1" \
-            live
-          mkdir -p dist
-          cp build/build/x86_64/desktop/redox-live.iso dist/Lex-Live-x86_64.iso
-          test -s dist/Lex-Live-x86_64.iso
-          sha256sum dist/Lex-Live-x86_64.iso
+            live >"$LOG" 2>&1; then
+            grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
+            rm -f "$LOG"
+            mkdir -p dist
+            cp build/build/x86_64/desktop/redox-live.iso dist/Lex-Live-x86_64.iso
+            test -s dist/Lex-Live-x86_64.iso
+            echo "::notice::Lex Live ISO: built and verified"
+          else
+            status=$?
+            echo "::error::Lex Live ISO build failed (exit $status)"
+            cat "$LOG"
+            rm -f "$LOG"
+            exit "$status"
+          fi
 
       - name: Preserve Lex Live ISO
         uses: actions/upload-artifact@v4
@@ -103,16 +132,27 @@ jobs:
           COOKBOOK_VERBOSE: "false"
           COOKBOOK_COMPRESSED: "true"
           COOKBOOK_WEB: "true"
+        shell: bash
         run: |
           set -euo pipefail
-          make -C build \
+          LOG="$(mktemp)"
+          if make -C build \
             ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 \
             PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
             PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1" \
-            live
-          cp build/build/x86_64/installer/redox-live.iso dist/Lex-Installer-x86_64.iso
-          test -s dist/Lex-Installer-x86_64.iso
-          sha256sum dist/Lex-Installer-x86_64.iso
+            live >"$LOG" 2>&1; then
+            grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
+            rm -f "$LOG"
+            cp build/build/x86_64/installer/redox-live.iso dist/Lex-Installer-x86_64.iso
+            test -s dist/Lex-Installer-x86_64.iso
+            echo "::notice::Lex Installer ISO: built and verified"
+          else
+            status=$?
+            echo "::error::Lex Installer ISO build failed (exit $status)"
+            cat "$LOG"
+            rm -f "$LOG"
+            exit "$status"
+          fi
 
       - name: Preserve Lex Installer ISO
         uses: actions/upload-artifact@v4
@@ -167,9 +207,21 @@ jobs:
           path: artifacts
 
       - name: Install QEMU and UEFI firmware
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 ovmf
+          set -euo pipefail
+          LOG="$(mktemp)"
+          if sudo apt-get update -qq >"$LOG" 2>&1 && sudo apt-get install -y -qq qemu-system-x86 ovmf >>"$LOG" 2>&1; then
+            grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|(^|[[:space:]])[WE]:' "$LOG" || true
+            echo "::notice::QEMU and UEFI firmware: ready"
+            rm -f "$LOG"
+          else
+            status=$?
+            echo "::error::QEMU/UEFI dependency installation failed (exit $status)"
+            cat "$LOG"
+            rm -f "$LOG"
+            exit "$status"
+          fi
 
       - name: Boot ISO under UEFI QEMU
         shell: bash
@@ -195,11 +247,16 @@ jobs:
             echo "::error::QEMU exited unexpectedly with status $status"
             exit "$status"
           fi
-          cat serial.log debug.log 2>/dev/null | tee boot.log
+          cat serial.log debug.log 2>/dev/null > boot.log || true
           if ! grep -Eiq 'redox|kernel|userspace|init' boot.log; then
             echo "::error::No recognizable OS boot output was captured"
+            echo "::group::UEFI boot diagnostics"
+            cat boot.log
+            echo "::endgroup::"
             exit 1
           fi
+          grep -Ei 'redox|kernel|userspace|init|warning|error|failed|panic' boot.log | head -n 40 || true
+          echo "::notice::UEFI boot smoke test: passed"
 
       - name: Preserve boot diagnostics
         if: always()
