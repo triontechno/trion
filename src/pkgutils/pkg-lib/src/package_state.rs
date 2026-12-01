@@ -6,8 +6,13 @@ use serde_derive::{Deserialize, Serialize};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
+    fs::{self, OpenOptions},
+    io::Write,
     path::Path,
+    sync::atomic::{AtomicU64, Ordering as AtomicOrdering},
 };
+
+static NEXT_STATE_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Contains current user packages state
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -73,7 +78,10 @@ impl PackageState {
             Ok(toml) => {
                 toml::from_str(&toml).map_err(|e| PackageError::Parse(e, Some(packages_path)))
             }
-            Err(_) => Ok(PackageState::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(PackageState::default())
+            }
+            Err(error) => Err(PackageError::FileError(error.raw_os_error(), packages_path)),
         }
     }
 
@@ -92,7 +100,7 @@ impl PackageState {
         if !packages_dir.is_dir() {
             std::fs::create_dir_all(packages_dir)?;
         }
-        std::fs::write(&packages_path, self.to_toml())
+        atomic_replace(&packages_path, self.to_toml().as_bytes())
     }
 
     // mutably add valid packages to the graph.
@@ -324,6 +332,54 @@ impl PackageState {
     }
 }
 
+/// Replace a metadata file without exposing a partially written destination.
+/// This protects the package-state file itself; it does not make a multi-file
+/// package transaction or whole-system update crash-atomic.
+fn atomic_replace(destination: &Path, contents: &[u8]) -> Result<(), std::io::Error> {
+    let parent = destination.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "metadata path has no parent",
+        )
+    })?;
+    let mut temporary = None;
+
+    for _ in 0..32 {
+        let id = NEXT_STATE_TEMP_ID.fetch_add(1, AtomicOrdering::Relaxed);
+        let path = parent.join(format!(".packages.toml.tmp-{}-{id}", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => {
+                temporary = Some((path, file));
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+
+    let (temporary_path, mut file) = temporary.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not allocate a unique package-state temporary file",
+        )
+    })?;
+
+    let write_result = (|| {
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary_path, destination)?;
+        // Persist the directory entry update where the filesystem supports it.
+        OpenOptions::new().read(true).open(parent)?.sync_all()?;
+        Ok(())
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary_path);
+    }
+    write_result
+}
+
 impl Default for PackageState {
     fn default() -> Self {
         Self {
@@ -349,6 +405,71 @@ impl Default for PackageState {
 impl PackageList {
     pub fn is_empty(&self) -> bool {
         self.install.is_empty() && self.uninstall.is_empty() && self.update.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod atomic_persistence_tests {
+    use super::*;
+
+    #[test]
+    fn package_state_replacement_leaves_parseable_metadata() {
+        let root = std::env::temp_dir().join(format!(
+            "redox-pkg-state-{}-{}",
+            std::process::id(),
+            NEXT_STATE_TEMP_ID.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        fs::create_dir_all(&root).unwrap();
+
+        let state = PackageState::default();
+        state.to_sysroot(&root).unwrap();
+        let restored = PackageState::from_sysroot(&root).unwrap();
+        assert_eq!(restored.protected, state.protected);
+        assert_eq!(restored.installed.len(), 0);
+
+        let metadata_dir = root.join("etc/pkg");
+        let leftovers = fs::read_dir(&metadata_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+            .count();
+        assert_eq!(leftovers, 0);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod state_read_error_tests {
+    use super::*;
+
+    #[test]
+    fn missing_package_state_starts_with_default() {
+        let root = std::env::temp_dir().join(format!(
+            "redox-pkg-state-missing-{}-{}",
+            std::process::id(),
+            NEXT_STATE_TEMP_ID.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let state = PackageState::from_sysroot(&root).unwrap();
+        assert!(state.installed.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn package_state_io_errors_are_not_silently_treated_as_empty() {
+        let root = std::env::temp_dir().join(format!(
+            "redox-pkg-state-error-{}-{}",
+            std::process::id(),
+            NEXT_STATE_TEMP_ID.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        let metadata_path = root.join(crate::PACKAGES_TOML_PATH);
+        fs::create_dir_all(&metadata_path).unwrap();
+
+        let result = PackageState::from_sysroot(&root);
+        assert!(matches!(result, Err(PackageError::FileError(_, _))));
+
+        fs::remove_dir_all(root).unwrap();
     }
 }
 

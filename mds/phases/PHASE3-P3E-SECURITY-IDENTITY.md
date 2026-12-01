@@ -1,6 +1,6 @@
 # P3-E — Security, Identity and Privacy Foundation
 
-**Status:** Y — initial policy primitives implemented; OS-wide enforcement and integration tests remain open.
+**Status:** Y — policy primitives and bounded audit retention implemented; trusted identity binding, durable protected storage and OS-wide enforcement remain open.
 
 ## Scope delivered in this increment
 
@@ -10,11 +10,12 @@ The `trion-security` workspace crate provides:
 - explicit action grants with optional expiry and revocation;
 - deny-by-default authorization evaluation;
 - versioned structured audit events with stable reason codes;
+- validated bounded in-memory audit retention with eviction accounting and rejection of free-form reason strings (PR #37).
 - unit tests for default-deny, exact-match authorization, expiry, revocation, duplicate IDs and audit serialization.
 
 ## Security boundary
 
-This crate is a policy evaluator, not an identity provider or a kernel security boundary. It does not authenticate caller-supplied principal strings, persist grants, protect its own memory, or automatically intercept Redox scheme operations. A service must bind a principal to a trusted process/service identity and call the evaluator on every protected operation. Until that integration exists, no OS-wide permission enforcement is claimed.
+This crate is a policy evaluator, not an identity provider or a kernel security boundary. It does not authenticate caller-supplied principal strings, persist grants, protect its own memory, provide a durable/access-controlled audit sink, or automatically intercept Redox scheme operations. A service must bind a principal to a trusted process/service identity and call the evaluator on every protected operation. Until that integration exists, no OS-wide permission enforcement is claimed.
 
 ## Remaining P3-E gates
 

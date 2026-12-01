@@ -1,6 +1,6 @@
 # P3-F — Package, Update and Recovery Foundation
 
-**Status:** Y — existing signed-package/dependency/transaction foundations audited; OS update and recovery integration remain open.
+**Status:** Y — existing signed-package/dependency/transaction foundations audited and package-state metadata replacement hardened; whole-system update and recovery integration remain open.
 
 ## Existing implementation reused
 
@@ -12,6 +12,8 @@ TRION will extend the existing Redox packaging stack rather than fork or replace
 - Install, uninstall and upgrade are already represented by the package backend.
 
 ## Important limits found in the audit
+
+Package-state metadata is now written through a same-directory temporary file, flushed, and atomically renamed (PR #37). This protects the metadata file from partial writes; it does not make package payloads plus metadata a single crash-atomic transaction.
 
 The current implementation is not yet a complete TRION update/recovery system:
 1. Package-level transaction commit/abort is not the same as crash-atomic whole-system upgrade.

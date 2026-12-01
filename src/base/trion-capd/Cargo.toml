@@ -13,6 +13,8 @@ redox-scheme.workspace = true
 redox_syscall.workspace = true
 scheme-utils = { path = "../scheme-utils" }
 trion-platform = { path = "../../../ternary/platform" }
+trion-telemetry = { path = "../trion-telemetry" }
+serde_json.workspace = true
 
 [lints]
 workspace = true

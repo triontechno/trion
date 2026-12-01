@@ -3,38 +3,71 @@ use redox_scheme::{CallerCtx, OpenResult};
 use scheme_utils::FpathWriter;
 use syscall::data::Stat;
 use syscall::dirent::{DirEntry, DirentBuf, DirentKind};
-use syscall::error::{Error, Result, EACCES, EBADF, EISDIR, ENOENT, ENOTDIR};
+use syscall::error::{Error, Result, EACCES, EBADF, EIO, EISDIR, ENOENT, ENOTDIR};
 use syscall::flag::{MODE_DIR, MODE_FILE, O_DIRECTORY, O_RDWR, O_WRONLY};
 use syscall::schemev2::NewFdFlags;
+use trion_telemetry::redox::RedoxSysStatCollector;
+use trion_telemetry::ResourceSnapshot;
 
 const ROOT_ID: usize = 1;
 const CAPABILITIES_ID: usize = 2;
 const RUNTIME_POLICY_ID: usize = 3;
 const HARDWARE_EVIDENCE_ID: usize = 4;
-const FILE_NAMES: &[&str] = &["capabilities", "runtime-policy", "hardware-evidence"];
+const TELEMETRY_ID: usize = 5;
+const FILE_NAMES: &[&str] = &[
+    "capabilities",
+    "runtime-policy",
+    "hardware-evidence",
+    "telemetry",
+];
 
 pub struct CapabilityScheme {
     capabilities: Vec<u8>,
     runtime_policy: Vec<u8>,
     hardware_evidence: Vec<u8>,
+    telemetry: RedoxSysStatCollector,
+    telemetry_report: Vec<u8>,
 }
 
 impl CapabilityScheme {
     pub fn new(capabilities: String, runtime_policy: String, hardware_evidence: String) -> Self {
+        let telemetry_report = serde_json::to_vec(&ResourceSnapshot {
+            timestamp_ns: 0,
+            cpu_utilization_bps: None,
+            memory_used_bytes: None,
+            memory_total_bytes: None,
+            storage_read_bytes: None,
+            storage_written_bytes: None,
+            network_rx_bytes: None,
+            network_tx_bytes: None,
+            temperature_millicelsius: None,
+            power_milliwatts: None,
+        })
+        .expect("empty telemetry snapshot must serialize");
+
         Self {
             capabilities: capabilities.into_bytes(),
             runtime_policy: runtime_policy.into_bytes(),
             hardware_evidence: hardware_evidence.into_bytes(),
+            telemetry: RedoxSysStatCollector::new(),
+            telemetry_report,
         }
     }
 
-    fn content(&self, id: usize) -> Result<&[u8]> {
+    fn content(&self, id: usize) -> Result<Vec<u8>> {
         match id {
-            CAPABILITIES_ID => Ok(&self.capabilities),
-            RUNTIME_POLICY_ID => Ok(&self.runtime_policy),
-            HARDWARE_EVIDENCE_ID => Ok(&self.hardware_evidence),
+            CAPABILITIES_ID => Ok(self.capabilities.clone()),
+            RUNTIME_POLICY_ID => Ok(self.runtime_policy.clone()),
+            HARDWARE_EVIDENCE_ID => Ok(self.hardware_evidence.clone()),
+            TELEMETRY_ID => Ok(self.telemetry_report.clone()),
             _ => Err(Error::new(EBADF)),
         }
+    }
+
+    fn refresh_telemetry(&mut self) -> Result<()> {
+        let snapshot = self.telemetry.collect().map_err(|_| Error::new(EIO))?;
+        self.telemetry_report = serde_json::to_vec(&snapshot).map_err(|_| Error::new(EIO))?;
+        Ok(())
     }
 }
 
@@ -78,6 +111,7 @@ impl SchemeSync for CapabilityScheme {
             "capabilities" => CAPABILITIES_ID,
             "runtime-policy" => RUNTIME_POLICY_ID,
             "hardware-evidence" => HARDWARE_EVIDENCE_ID,
+            "telemetry" => TELEMETRY_ID,
             _ => return Err(Error::new(ENOENT)),
         };
 
@@ -97,6 +131,11 @@ impl SchemeSync for CapabilityScheme {
     ) -> Result<usize> {
         if id == ROOT_ID {
             return Err(Error::new(EISDIR));
+        }
+        // Refresh only at the beginning of a read. Metadata operations such as
+        // fstat/fsize/fcntl must not consume CPU samples or distort utilization.
+        if id == TELEMETRY_ID && offset == 0 {
+            self.refresh_telemetry()?;
         }
         let content = self.content(id)?;
         let Ok(start) = usize::try_from(offset) else {
@@ -166,6 +205,7 @@ impl SchemeSync for CapabilityScheme {
             CAPABILITIES_ID => "trion:capabilities",
             RUNTIME_POLICY_ID => "trion:runtime-policy",
             HARDWARE_EVIDENCE_ID => "trion:hardware-evidence",
+            TELEMETRY_ID => "trion:telemetry",
             _ => return Err(Error::new(EBADF)),
         };
         FpathWriter::with(buf, path, |_| Ok(()))
@@ -240,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn directory_lists_only_the_three_read_only_reports() {
+    fn directory_lists_all_read_only_reports() {
         let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
         let mut bytes = [0u8; 256];
         let header_size = std::mem::size_of::<syscall::dirent::DirentHeader>() as u16;
@@ -252,7 +292,24 @@ mod tests {
             entry.unwrap();
             entry_count += 1;
         }
-        assert_eq!(entry_count, FILE_NAMES.len());
+        assert_eq!(entry_count, 4);
+        assert_eq!(FILE_NAMES.len(), 4);
+    }
+
+    #[test]
+    fn telemetry_metadata_does_not_trigger_a_collection() {
+        let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
+        let ctx = caller();
+        let initial = scheme.telemetry_report.clone();
+        assert_eq!(
+            scheme.fsize(TELEMETRY_ID, &ctx).unwrap(),
+            initial.len() as u64
+        );
+        let mut stat = unsafe { std::mem::zeroed::<Stat>() };
+        scheme.fstat(TELEMETRY_ID, &mut stat, &ctx).unwrap();
+        assert_eq!(stat.st_size, initial.len() as u64);
+        scheme.fcntl(TELEMETRY_ID, 0, 0, &ctx).unwrap();
+        assert_eq!(scheme.telemetry_report, initial);
     }
 
     #[test]
