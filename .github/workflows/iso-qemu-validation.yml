@@ -45,11 +45,27 @@ jobs:
       - name: Install stable Rust for host-side image tools
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Restore canonical build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/build/podman
+            build/prefix
+            build/repo
+            build/recipes
+            build/build/x86_64/desktop
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: redox-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/desktop.toml') }}-${{ github.sha }}
+          restore-keys: |
+            redox-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/desktop.toml') }}-
+            redox-x86_64-${{ runner.os }}-
+
       - name: Build the canonical Redox-derived live ISO
         env:
           CI: "1"
           COOKBOOK_LOGS: "true"
-          COOKBOOK_CLEAN_BUILD: "true"
+          COOKBOOK_CLEAN_BUILD: "false"
           COOKBOOK_VERBOSE: "false"
           COOKBOOK_COMPRESSED: "true"
           COOKBOOK_WEB: "true"
