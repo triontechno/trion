@@ -73,7 +73,9 @@ jobs:
           set -euo pipefail
           make -C build \
             ARCH=x86_64 \
-            CONFIG_NAME=desktop \
+            CONFIG_NAME=desktop \\
+            PREFIX_BINARY=0 \\
+            PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \\
             USE_SELINUX=0 \
             PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1" \
             live
