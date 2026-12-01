@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: lex-iso-builder-\${{ github.ref }}
+  group: lex-iso-builder-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -59,10 +59,10 @@ jobs:
             build/build/x86_64/installer
             ~/.cargo/registry
             ~/.cargo/git
-          key: lex-x86_64-\${{ runner.os }}-\${{ hashFiles('build/**/Cargo.lock', 'build/config/*.toml') }}-\${{ github.sha }}
+          key: lex-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/*.toml') }}-${{ github.sha }}
           restore-keys: |
-            lex-x86_64-\${{ runner.os }}-\${{ hashFiles('build/**/Cargo.lock', 'build/config/*.toml') }}-
-            lex-x86_64-\${{ runner.os }}-
+            lex-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/*.toml') }}-
+            lex-x86_64-${{ runner.os }}-
 
       - name: Build Lex Live ISO
         env:
@@ -144,7 +144,7 @@ jobs:
           retention-days: 14
 
   qemu-boot:
-    name: UEFI boot test (\${{ matrix.iso }})
+    name: UEFI boot test (${{ matrix.iso }})
     needs: build-isos
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -160,7 +160,7 @@ jobs:
       - name: Download ISO artifact
         uses: actions/download-artifact@v4
         with:
-          name: \${{ matrix.artifact }}
+          name: ${{ matrix.artifact }}
           path: artifacts
 
       - name: Install QEMU and UEFI firmware
@@ -172,7 +172,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ISO="$GITHUB_WORKSPACE/artifacts/\${{ matrix.iso }}"
+          ISO="$GITHUB_WORKSPACE/artifacts/${{ matrix.iso }}"
           test -s "$ISO"
           OVMF="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE*.fd' -print -quit 2>/dev/null || true)"
           if [[ -z "$OVMF" ]]; then
@@ -202,7 +202,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lex-qemu-\${{ matrix.iso }}-diagnostics
+          name: lex-qemu-${{ matrix.iso }}-diagnostics
           path: |
             serial.log
             debug.log
