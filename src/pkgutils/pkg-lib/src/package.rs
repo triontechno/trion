@@ -292,6 +292,14 @@ impl TryFrom<&str> for PackageName {
     }
 }
 
+impl std::str::FromStr for PackageName {
+    type Err = PackageError;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::new(name)
+    }
+}
+
 impl TryFrom<&OsStr> for PackageName {
     type Error = PackageError;
     fn try_from(name: &OsStr) -> Result<Self, Self::Error> {
