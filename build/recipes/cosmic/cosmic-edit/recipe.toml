@@ -1,5 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-edit.git"
+rev = "4ac1cc84f784d4f89327f3d3459af2633ceb4f12"
 
 [build]
 template = "custom"
@@ -9,7 +10,7 @@ dependencies = [
 script = """
 DYNAMIC_INIT
 export RUSTONIG_DYNAMIC_LIBONIG=1
-cookbook_cargo --no-default-features
+cookbook_cargo --locked --no-default-features
 
 mkdir -pv "${COOKBOOK_STAGE}/usr/share/ui/apps"
 cp -v "${COOKBOOK_RECIPE}/manifest" "${COOKBOOK_STAGE}/usr/share/ui/apps/30_cosmic-edit"

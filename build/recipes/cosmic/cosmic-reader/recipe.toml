@@ -1,5 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-reader.git"
+rev = "208c76f08199c19629efed630ca78aea2149a6e9"
 
 [build]
 template = "custom"

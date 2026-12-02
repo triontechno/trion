@@ -42,6 +42,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Compute cache fingerprints
+        id: cache-fingerprint
+        shell: bash
+        run: |
+          echo "toolchain=${{ hashFiles('build/Cargo.lock', 'build/config/*.toml', 'build/mk/*.mk', 'build/podman/**', 'build/Makefile') }}" >> "$GITHUB_OUTPUT"
+          echo "build=${{ hashFiles('build/Cargo.lock', 'build/config/*.toml', 'build/recipes/**/recipe.toml', 'build/mk/*.mk', 'build/podman/**', 'build/Makefile') }}" >> "$GITHUB_OUTPUT"
+
       - name: Install host build dependencies
         shell: bash
         run: |
@@ -68,24 +75,74 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Restore build cache
-        uses: actions/cache@v4
+      - name: Configure sccache cache tokens
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      # sccache's GitHub Actions backend uploads each object as soon as rustc or
+      # the C compiler produces it, so a failed build keeps every completed
+      # compilation for the next run. The explicit restore/save steps below
+      # persist the non-compilation state (fetched sources, staged packages,
+      # toolchain and host tools) even when a build step fails.
+      - name: Restore dependency cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/build/podman
-            build/prefix
-            build/repo
-            build/recipes
-            build/build/x86_64/desktop
-            build/build/x86_64/installer
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/target
             ~/.cargo/registry
             ~/.cargo/git
-          key: lex-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/*.toml') }}-${{ github.sha }}
+          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.sha }}
           restore-keys: |
-            lex-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/*.toml') }}-
-            lex-x86_64-${{ runner.os }}-
+            lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
+
+      - name: Restore prefix cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/prefix
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
+          restore-keys: |
+            lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+
+      - name: Restore recipes cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/recipes/**/source
+            build/recipes/**/target/**/*.pkgar
+            build/recipes/**/target/**/*.toml
+            build/recipes/**/target/**/*.files
+          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
+          restore-keys: |
+            lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+
+      - name: Restore tools cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/build/fstools
+            build/build/fstools-target
+          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.sha }}
+          restore-keys: |
+            lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
+
+      # Cache extraction can make source directory mtimes newer than the
+      # restored stage packages. Touch the packages so cook treats restored
+      # builds as current; a real source update during fetch still gets a
+      # newer mtime and forces a rebuild.
+      - name: Mark restored package outputs as current
+        if: always()
+        shell: bash
+        run: |
+          find build/recipes -type f -name '*.pkgar' -exec touch {} +
 
       - name: Build Lex Live ISO
+        id: build-live
         env:
           CI: "1"
           COOKBOOK_LOGS: "true"
@@ -100,7 +157,7 @@ jobs:
           if make -C build \
             ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 \
             PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1" \
+            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN" \
             live >"$LOG" 2>&1; then
             grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
             rm -f "$LOG"
@@ -124,7 +181,52 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Save dependency cache after Live build
+        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/podman
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-live
+
+      - name: Save prefix cache after Live build
+        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/prefix
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-live
+
+      - name: Save recipes cache after Live build
+        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/recipes/**/source
+            build/recipes/**/target/**/*.pkgar
+            build/recipes/**/target/**/*.toml
+            build/recipes/**/target/**/*.files
+          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-live
+
+      - name: Save tools cache after Live build
+        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/fstools
+            build/build/fstools-target
+          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-live
+
       - name: Build Lex Installer ISO
+        id: build-installer
         env:
           CI: "1"
           COOKBOOK_LOGS: "true"
@@ -139,7 +241,7 @@ jobs:
           if make -C build \
             ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 \
             PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1" \
+            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN" \
             live >"$LOG" 2>&1; then
             grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
             rm -f "$LOG"
@@ -161,6 +263,50 @@ jobs:
           path: dist/Lex-Installer-x86_64.iso
           if-no-files-found: error
           retention-days: 14
+
+      - name: Save dependency cache after Installer build
+        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/podman
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
+
+      - name: Save prefix cache after Installer build
+        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/prefix
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
+
+      - name: Save recipes cache after Installer build
+        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/recipes/**/source
+            build/recipes/**/target/**/*.pkgar
+            build/recipes/**/target/**/*.toml
+            build/recipes/**/target/**/*.files
+          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
+
+      - name: Save tools cache after Installer build
+        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/fstools
+            build/build/fstools-target
+          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
 
       - name: Create checksums and build information
         run: |

@@ -291,6 +291,11 @@ pub fn fetch(recipe: &CookRecipe, check_source: bool, logger: &PtyOut) -> Result
 
                 let (head_rev, detached_rev) = get_git_head_rev(&source_dir)?;
                 match (cached_info, rev, detached_rev) {
+                    (Some(s), Some(rev), _)
+                        if rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit()) =>
+                    {
+                        *rev == head_rev && s.patch_identifier == patches_ident
+                    }
                     (None, _, _) => false,
                     (Some(s), _, _) if !s.is_updated(&head_rev, &patches_ident) => false,
                     (_, Some(rev), true) => get_git_tag_rev(&source_dir, rev, logger)
