@@ -25,6 +25,15 @@ on:
       - ".github/workflows/lex-iso-builder.yml"
 
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "compile = build packages only; iso = assemble ISOs from cached packages; both = compile then assemble"
+        type: choice
+        options:
+          - both
+          - compile
+          - iso
+        default: both
 
 permissions:
   contents: read
@@ -35,9 +44,11 @@ concurrency:
 
 jobs:
   build-isos:
-    name: Build Lex Live and Installer ISOs
+    name: Compile recipes and build Lex ISOs
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    env:
+      PODMAN_OPTIONS: "--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -131,6 +142,16 @@ jobs:
           restore-keys: |
             lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
 
+      - name: Restore compiled repo cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/repo
+            build/build/x86_64/*/repo.tag
+          key: lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
+          restore-keys: |
+            lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+
       # Cache extraction can make source directory mtimes newer than the
       # restored stage packages. Touch the packages so cook treats restored
       # builds as current; a real source update during fetch still gets a
@@ -141,8 +162,106 @@ jobs:
         run: |
           find build/recipes -type f -name '*.pkgar' -exec touch {} +
 
+      - name: Mark restored repo tags as current
+        if: always()
+        shell: bash
+        run: |
+          find build/build -type f -name 'repo.tag' -exec touch {} +
+
+      - name: Compile all recipes
+        id: compile
+        if: ${{ github.event.inputs.mode != 'iso' }}
+        env:
+          CI: "1"
+          COOKBOOK_LOGS: "true"
+          COOKBOOK_CLEAN_BUILD: "false"
+          COOKBOOK_VERBOSE: "false"
+          COOKBOOK_COMPRESSED: "true"
+          COOKBOOK_WEB: "true"
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$(mktemp)"
+          trap 'rm -f "$LOG"' EXIT
+          compile_config() {
+            local config="$1"
+            echo "::group::Compile $config recipes"
+            make -C build \
+              ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 \
+              PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
+              PODMAN_OPTIONS="$PODMAN_OPTIONS" \
+              repo 2>&1 | tee -a "$LOG"
+            echo "::endgroup::"
+          }
+          compile_config desktop
+          compile_config installer
+          echo "::notice::All recipes compiled"
+
+      - name: Save compiled repo cache after compile
+        if: always() && steps.compile.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/repo
+            build/build/x86_64/*/repo.tag
+          key: lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save dependency cache after compile
+        if: always() && steps.compile.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/podman
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+
+      - name: Save prefix cache after compile
+        if: always() && steps.compile.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/prefix
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+
+      - name: Save recipes cache after compile
+        if: always() && steps.compile.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/recipes/**/source
+            build/recipes/**/target/**/*.pkgar
+            build/recipes/**/target/**/*.toml
+            build/recipes/**/target/**/*.files
+          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+
+      - name: Save tools cache after compile
+        if: always() && steps.compile.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/fstools
+            build/build/fstools-target
+          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+
+      - name: Verify compiled state
+        if: ${{ github.event.inputs.mode == 'iso' }}
+        shell: bash
+        run: |
+          test -d build/repo || { echo "::error::No compiled repo found. Run the workflow with mode=compile first."; exit 1; }
+          test -f build/build/x86_64/desktop/repo.tag || { echo "::error::Missing desktop repo.tag. Run mode=compile first."; exit 1; }
+          test -f build/build/x86_64/installer/repo.tag || { echo "::error::Missing installer repo.tag. Run mode=compile first."; exit 1; }
+
       - name: Build Lex Live ISO
         id: build-live
+        if: ${{ github.event.inputs.mode != 'compile' }}
         env:
           CI: "1"
           COOKBOOK_LOGS: "true"
@@ -157,7 +276,7 @@ jobs:
           if make -C build \
             ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 \
             PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN" \
+            PODMAN_OPTIONS="$PODMAN_OPTIONS" \
             live >"$LOG" 2>&1; then
             grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
             rm -f "$LOG"
@@ -174,6 +293,7 @@ jobs:
           fi
 
       - name: Preserve Lex Live ISO
+        if: ${{ github.event.inputs.mode != 'compile' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-live-x86_64-iso
@@ -227,6 +347,7 @@ jobs:
 
       - name: Build Lex Installer ISO
         id: build-installer
+        if: ${{ github.event.inputs.mode != 'compile' }}
         env:
           CI: "1"
           COOKBOOK_LOGS: "true"
@@ -241,7 +362,7 @@ jobs:
           if make -C build \
             ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 \
             PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN" \
+            PODMAN_OPTIONS="$PODMAN_OPTIONS" \
             live >"$LOG" 2>&1; then
             grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
             rm -f "$LOG"
@@ -257,6 +378,7 @@ jobs:
           fi
 
       - name: Preserve Lex Installer ISO
+        if: ${{ github.event.inputs.mode != 'compile' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-installer-x86_64-iso
@@ -309,6 +431,7 @@ jobs:
           key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
 
       - name: Create checksums and build information
+        if: ${{ github.event.inputs.mode != 'compile' }}
         run: |
           set -euo pipefail
           (cd dist && sha256sum Lex-*-x86_64.iso > SHA256SUMS)
@@ -323,6 +446,7 @@ jobs:
           } > dist/BUILD-INFO.txt
 
       - name: Preserve checksums and build information
+        if: ${{ github.event.inputs.mode != 'compile' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-iso-metadata
@@ -335,6 +459,7 @@ jobs:
   qemu-boot:
     name: UEFI boot test (${{ matrix.iso }})
     needs: build-isos
+    if: ${{ github.event.inputs.mode != 'compile' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
