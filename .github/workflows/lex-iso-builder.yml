@@ -166,7 +166,9 @@ jobs:
         if: always()
         shell: bash
         run: |
-          find build/build -type f -name 'repo.tag' -exec touch {} +
+          if [ -d build/build ]; then
+            find build/build -type f -name 'repo.tag' -exec touch {} +
+          fi
 
       - name: Compile all recipes
         id: compile
