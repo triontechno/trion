@@ -221,21 +221,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          LOG="$(mktemp)"
-          trap 'rm -f "$LOG"' EXIT
           compile_config() {
-            local config="$1"
-            echo "::group::Compile $config recipes"
-            make -C build \
+            local config="$1" log status
+            log="$(mktemp)"
+            if make -C build \
               ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 \
               PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
               PODMAN_OPTIONS="$PODMAN_OPTIONS" \
-              repo 2>&1 | tee -a "$LOG"
-            echo "::endgroup::"
+              repo >"$log" 2>&1; then
+              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" | tail -n 40 || true
+              echo "::notice::$config recipes: success"
+              rm -f "$log"
+            else
+              status=$?
+              echo "::error::$config recipe compilation failed (exit $status)"
+              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" | tail -n 80 || true
+              echo "::group::Last 120 diagnostic lines ($config)"
+              tail -n 120 "$log"
+              echo "::endgroup::"
+              rm -f "$log"
+              return "$status"
+            fi
           }
           compile_config desktop
           compile_config installer
-          echo "::notice::All recipes compiled"
+          echo "::notice::All recipes compiled successfully"
 
       # Zip-based artifacts drop permissions and symlinks, so the compiled
       # state is packed as tar.zst and uploaded without further compression.
@@ -256,7 +266,7 @@ jobs:
           tar -I 'zstdmt -3' --null -T "$LIST" -cf compiled-out/lex-compiled-packages.tar.zst
           tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
           rm -f "$LIST"
-          ls -l compiled-out
+          echo "::notice::Compiled package and toolchain archives packaged"
 
       - name: Preserve compiled packages
         if: ${{ steps.package-compiled.outcome == 'success' }}
@@ -373,7 +383,7 @@ jobs:
           else
             status=$?
             echo "::error::Lex Live ISO build failed (exit $status)"
-            cat "$LOG"
+            tail -n 120 "$LOG"
             rm -f "$LOG"
             exit "$status"
           fi
@@ -458,7 +468,7 @@ jobs:
           else
             status=$?
             echo "::error::Lex Installer ISO build failed (exit $status)"
-            cat "$LOG"
+            tail -n 120 "$LOG"
             rm -f "$LOG"
             exit "$status"
           fi
@@ -575,7 +585,7 @@ jobs:
           else
             status=$?
             echo "::error::QEMU/UEFI dependency installation failed (exit $status)"
-            cat "$LOG"
+            tail -n 120 "$LOG"
             rm -f "$LOG"
             exit "$status"
           fi
@@ -608,7 +618,7 @@ jobs:
           if ! grep -Eiq 'redox|kernel|userspace|init' boot.log; then
             echo "::error::No recognizable OS boot output was captured"
             echo "::group::UEFI boot diagnostics"
-            cat boot.log
+            tail -n 120 boot.log
             echo "::endgroup::"
             exit 1
           fi
