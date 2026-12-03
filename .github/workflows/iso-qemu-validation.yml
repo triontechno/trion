@@ -20,9 +20,15 @@ on:
       - "ternary/**"
       - ".github/workflows/iso-qemu-validation.yml"
   workflow_dispatch:
+    inputs:
+      reuse_run_id:
+        description: "Existing run ID containing trion-x86_64-desktop-live-iso"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: trion-iso-qemu-${{ github.ref }}
@@ -31,6 +37,7 @@ concurrency:
 jobs:
   build-iso:
     name: Build canonical x86_64 live ISO
+    if: ${{ !inputs.reuse_run_id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -99,7 +106,8 @@ jobs:
 
   qemu-boot:
     name: UEFI QEMU boot smoke test
-    needs: build-iso
+    needs: [build-iso]
+    if: ${{ always() && (needs.build-iso.result == 'success' || inputs.reuse_run_id != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -108,6 +116,8 @@ jobs:
         with:
           name: trion-x86_64-desktop-live-iso
           path: artifacts
+          run-id: ${{ inputs.reuse_run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install QEMU and UEFI firmware
         run: |
