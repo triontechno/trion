@@ -124,9 +124,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.sha }}
           restore-keys: |
-            lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+            lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
+            lex-prefix-${{ runner.os }}-
 
       - name: Restore recipes cache
         uses: actions/cache/restore@v4
@@ -138,6 +139,7 @@ jobs:
           key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
           restore-keys: |
             lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+            lex-recipes-v2-${{ runner.os }}-
 
       - name: Restore tools cache
         uses: actions/cache/restore@v4
@@ -322,7 +324,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
 
       - name: Save recipes cache after compile
         if: always() && steps.compile.outcome != 'skipped'
@@ -415,7 +417,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-live
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-live
 
       - name: Save recipes cache after Live build
         if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
@@ -499,7 +501,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
+          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
 
       - name: Save recipes cache after Installer build
         if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
