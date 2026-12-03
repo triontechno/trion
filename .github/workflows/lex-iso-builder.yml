@@ -218,6 +218,7 @@ jobs:
           COOKBOOK_CLEAN_BUILD: "false"
           COOKBOOK_VERBOSE: "false"
           COOKBOOK_COMPRESSED: "true"
+          COOKBOOK_GIT_TREELESS: "true"
           COOKBOOK_WEB: "true"
         shell: bash
         run: |
@@ -385,6 +386,7 @@ jobs:
           COOKBOOK_CLEAN_BUILD: "false"
           COOKBOOK_VERBOSE: "false"
           COOKBOOK_COMPRESSED: "true"
+          COOKBOOK_GIT_TREELESS: "true"
           COOKBOOK_WEB: "true"
         shell: bash
         run: |
@@ -470,6 +472,7 @@ jobs:
           COOKBOOK_CLEAN_BUILD: "false"
           COOKBOOK_VERBOSE: "false"
           COOKBOOK_COMPRESSED: "true"
+          COOKBOOK_GIT_TREELESS: "true"
           COOKBOOK_WEB: "true"
         shell: bash
         run: |
