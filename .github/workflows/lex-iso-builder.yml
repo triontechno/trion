@@ -34,9 +34,14 @@ on:
           - compile
           - iso
         default: both
+      reuse_run_id:
+        description: "Optional. Run ID of an earlier run whose compiled-package and toolchain artifacts are restored before building (use with mode=iso to skip recompiling)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: lex-iso-builder-${{ github.ref }}
@@ -152,6 +157,36 @@ jobs:
           restore-keys: |
             lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
 
+      - name: Restore compiled packages from an earlier run
+        if: ${{ github.event.inputs.reuse_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-compiled-packages
+          run-id: ${{ github.event.inputs.reuse_run_id }}
+          github-token: ${{ github.token }}
+          path: reuse-packages
+
+      - name: Restore toolchain prefix from an earlier run
+        if: ${{ github.event.inputs.reuse_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          run-id: ${{ github.event.inputs.reuse_run_id }}
+          github-token: ${{ github.token }}
+          path: reuse-prefix
+
+      - name: Unpack artifacts from the earlier run
+        if: ${{ github.event.inputs.reuse_run_id != '' }}
+        env:
+          REUSE_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -I zstdmt -xpf reuse-packages/lex-compiled-packages.tar.zst
+          tar -I zstdmt -xpf reuse-prefix/lex-toolchain-prefix.tar.zst
+          rm -rf reuse-packages reuse-prefix
+          echo "::notice::Restored compiled packages and toolchain from run $REUSE_RUN_ID"
+
       # Cache extraction can make source directory mtimes newer than the
       # restored stage packages. Touch the packages so cook treats restored
       # builds as current; a real source update during fetch still gets a
@@ -198,6 +233,52 @@ jobs:
           compile_config desktop
           compile_config installer
           echo "::notice::All recipes compiled"
+
+      # Zip-based artifacts drop permissions and symlinks, so the compiled
+      # state is packed as tar.zst and uploaded without further compression.
+      - name: Package compiled packages and toolchain
+        id: package-compiled
+        if: ${{ steps.compile.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p compiled-out
+          LIST="$(mktemp)"
+          {
+            printf '%s\0' build/repo
+            find build/build/x86_64 -type f -name repo.tag -print0
+            find build/recipes -type f \( -name '*.pkgar' -o -name '*.toml' -o -name '*.files' \) \
+              -path '*/target/*' -not -path '*/source/*' -not -path '*/source.tmp/*' -print0
+          } > "$LIST"
+          tar -I 'zstdmt -3' --null -T "$LIST" -cf compiled-out/lex-compiled-packages.tar.zst
+          tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
+          rm -f "$LIST"
+          ls -l compiled-out
+
+      - name: Preserve compiled packages
+        if: ${{ steps.package-compiled.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-compiled-packages
+          path: compiled-out/lex-compiled-packages.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Preserve toolchain prefix
+        if: ${{ steps.package-compiled.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          path: compiled-out/lex-toolchain-prefix.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove packaged archives
+        if: always()
+        shell: bash
+        run: rm -rf compiled-out
 
       - name: Save compiled repo cache after compile
         if: always() && steps.compile.outcome != 'skipped'
@@ -301,7 +382,7 @@ jobs:
           name: lex-live-x86_64-iso
           path: dist/Lex-Live-x86_64.iso
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       - name: Save dependency cache after Live build
         if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
@@ -386,7 +467,7 @@ jobs:
           name: lex-installer-x86_64-iso
           path: dist/Lex-Installer-x86_64.iso
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       - name: Save dependency cache after Installer build
         if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
@@ -456,7 +537,7 @@ jobs:
             dist/SHA256SUMS
             dist/BUILD-INFO.txt
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   qemu-boot:
     name: UEFI boot test (${{ matrix.iso }})
@@ -541,4 +622,77 @@ jobs:
             debug.log
             boot.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 30
+
+  report:
+    name: Link artifacts on the pull request
+    needs: [build-isos, qemu-boot]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Comment artifact links on the pull request
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          BUILD_RESULT: ${{ needs.build-isos.result }}
+          BOOT_RESULT: ${{ needs.qemu-boot.result }}
+        with:
+          script: |
+            const marker = '<!-- lex-iso-artifacts -->';
+            const { owner, repo } = context.repo;
+            const runId = context.runId;
+            const runUrl = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + runId;
+            const pr = context.payload.pull_request;
+            const listed = await github.rest.actions.listWorkflowRunArtifacts({
+              owner, repo, run_id: runId, per_page: 100,
+            });
+            const artifacts = listed.data.artifacts.filter((a) => !a.name.includes('diagnostics'));
+            const mb = (bytes) => Math.round(bytes / 1048576) + ' MB';
+            const rows = artifacts.map((a) =>
+              '| [' + a.name + '](' + runUrl + '/artifacts/' + a.id + ') | ' + mb(a.size_in_bytes) +
+              ' | ' + (a.expires_at || '').slice(0, 10) + ' |'
+            );
+
+            const issue_number = pr.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+
+            if (rows.length === 0 && existing) {
+              core.notice('No artifacts from this run; keeping the links from the previous comment.');
+              return;
+            }
+
+            const lines = [
+              marker,
+              '### Lex ISO build for ' + pr.head.sha.slice(0, 7),
+              '',
+              'Build and compile: **' + process.env.BUILD_RESULT + '**. UEFI boot tests: **' + process.env.BOOT_RESULT + '**.',
+              '',
+            ];
+            if (rows.length > 0) {
+              lines.push(
+                '| Artifact | Size | Expires |',
+                '| --- | --- | --- |',
+                ...rows,
+                '',
+                'To rebuild the ISOs from these compiled packages without recompiling, run the **Lex Live and Installer ISO** workflow manually with `mode=iso` and `reuse_run_id=' + runId + '`.',
+                ''
+              );
+            } else {
+              lines.push('This run produced no downloadable artifacts.', '');
+            }
+            lines.push('[Open the run](' + runUrl + ')');
+            const body = lines.join('\n');
+
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
