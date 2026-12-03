@@ -132,13 +132,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            build/recipes/**/source
             build/recipes/**/target/**/*.pkgar
             build/recipes/**/target/**/*.toml
             build/recipes/**/target/**/*.files
-          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
+          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
           restore-keys: |
-            lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+            lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
 
       - name: Restore tools cache
         uses: actions/cache/restore@v4
@@ -331,11 +330,10 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            build/recipes/**/source
             build/recipes/**/target/**/*.pkgar
             build/recipes/**/target/**/*.toml
             build/recipes/**/target/**/*.files
-          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
 
       - name: Save tools cache after compile
         if: always() && steps.compile.outcome != 'skipped'
@@ -425,11 +423,10 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            build/recipes/**/source
             build/recipes/**/target/**/*.pkgar
             build/recipes/**/target/**/*.toml
             build/recipes/**/target/**/*.files
-          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-live
+          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-live
 
       - name: Save tools cache after Live build
         if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
@@ -510,11 +507,10 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            build/recipes/**/source
             build/recipes/**/target/**/*.pkgar
             build/recipes/**/target/**/*.toml
             build/recipes/**/target/**/*.files
-          key: lex-recipes-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
+          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
 
       - name: Save tools cache after Installer build
         if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
