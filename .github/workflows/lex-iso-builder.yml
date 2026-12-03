@@ -224,18 +224,17 @@ jobs:
           set -euo pipefail
           compile_config() {
             local config="$1" log status
+            local make_args=(
+              -C build
+              ARCH=x86_64 CONFIG_NAME="$config"
+              PREFIX_BINARY=0
+              PREFIX_USE_UPSTREAM_RUST_COMPILER=0
+              PODMAN_OPTIONS="$PODMAN_OPTIONS"
+            )
             log="$(mktemp)"
-            if make -C build \
-              ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 \
-              PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-              PODMAN_OPTIONS="$PODMAN_OPTIONS" \
-              repo >"$log" 2>&1; then
-              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" | tail -n 40 || true
-              echo "::notice::$config recipes: success"
-              rm -f "$log"
-            else
-              status=$?
-              echo "::error::$config recipe compilation failed (exit $status)"
+            print_diagnostics() {
+              local rc="$1"
+              echo "::error::$config recipe compilation failed (exit $rc)"
               grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:|ld:|undefined reference|cannot find|collect2|signal 9|killed' "$log" | tail -n 80 || true
               echo "::group::OOM check ($config)"
               sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 20 || true
@@ -243,9 +242,28 @@ jobs:
               echo "::group::Last 120 diagnostic lines ($config)"
               tail -n 120 "$log"
               echo "::endgroup::"
+            }
+            if make "${make_args[@]}" fetch >>"$log" 2>&1; then
+              # The sources are present now. Make the restored stage packages
+              # newer than them so cook skips recipes that were already built.
+              find build/recipes -type f \( -name '*.pkgar' -o -name '*.toml' -o -name '*.files' \) \
+                -path '*/target/*' -not -path '*/source/*' -not -path '*/source.tmp/*' -exec touch {} +
+              if make "${make_args[@]}" repo >>"$log" 2>&1; then
+                grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" | tail -n 40 || true
+                echo "::notice::$config recipes: success"
+              else
+                status=$?
+                print_diagnostics "$status"
+                rm -f "$log"
+                return "$status"
+              fi
+            else
+              status=$?
+              print_diagnostics "$status"
               rm -f "$log"
               return "$status"
             fi
+            rm -f "$log"
           }
           compile_config desktop
           compile_config installer
