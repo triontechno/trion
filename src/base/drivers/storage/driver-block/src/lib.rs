@@ -276,7 +276,7 @@ impl<T: Disk> DiskWrapper<T> {
             }
             self.disk.read(abs_block, buf).await
         } else {
-            let (start, _) = Self::checked_block_range(block, buf.len(), block_size, disk_blocks)?;
+            let (start, _) = checked_block_range(block, buf.len(), block_size, disk_blocks)?;
             self.disk.read(start, buf).await
         }
     }
@@ -298,7 +298,7 @@ impl<T: Disk> DiskWrapper<T> {
                 .partitions
                 .get(part_num)
                 .ok_or(syscall::Error::new(EBADF))?;
-            Self::checked_block_range(block, buf.len(), block_size, part.size)?;
+            checked_block_range(block, buf.len(), block_size, part.size)?;
             let abs_block = part.start_lba.checked_add(block).ok_or(Error::new(EOVERFLOW))?;
             let abs_end = part
                 .start_lba
@@ -309,7 +309,7 @@ impl<T: Disk> DiskWrapper<T> {
             }
             self.disk.write(abs_block, buf).await
         } else {
-            let (start, _) = Self::checked_block_range(block, buf.len(), block_size, disk_blocks)?;
+            let (start, _) = checked_block_range(block, buf.len(), block_size, disk_blocks)?;
             self.disk.write(start, buf).await
         }
     }
