@@ -43,8 +43,11 @@ permissions:
   contents: read
   actions: read
 
+# Every run gets its own concurrency group, so runs for different commits
+# (or a manual run alongside a pull request run) execute at the same time
+# instead of queueing behind each other. Nothing is cancelled.
 concurrency:
-  group: lex-iso-builder-${{ github.ref }}
+  group: lex-iso-builder-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
