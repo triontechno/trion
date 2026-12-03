@@ -131,17 +131,26 @@ jobs:
           ISO="$GITHUB_WORKSPACE/artifacts/redox-live.iso"
           test -s "$ISO"
 
-          OVMF="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE_4M.fd' -print -quit 2>/dev/null || true)"
-          if [[ -z "$OVMF" ]]; then
-            OVMF="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE*.fd' \
-              ! -name '*secboot*' ! -name '*.ms.fd' -print -quit 2>/dev/null || true)"
+          OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE_4M.fd' -print -quit 2>/dev/null || true)"
+          OVMF_VARS="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_VARS_4M.fd' -print -quit 2>/dev/null || true)"
+          if [[ -n "$OVMF_CODE" && -n "$OVMF_VARS" ]]; then
+            cp "$OVMF_VARS" OVMF_VARS.fd
+            QEMU_FIRMWARE=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=OVMF_VARS.fd")
+            echo "::notice::Using OVMF pflash: $OVMF_CODE + $OVMF_VARS"
+          else
+            OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE.fd' -print -quit 2>/dev/null || true)"
+            if [[ -z "$OVMF_CODE" ]]; then
+              OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE*.fd' \
+                ! -name '*4M*' ! -name '*secboot*' ! -name '*.ms.fd' -print -quit 2>/dev/null || true)"
+            fi
+            if [[ -z "$OVMF_CODE" ]]; then
+              echo "::error::OVMF UEFI firmware was not found"
+              find /usr/share/OVMF /usr/share/ovmf -maxdepth 2 -type f -name '*.fd' -print 2>/dev/null || true
+              exit 1
+            fi
+            QEMU_FIRMWARE=(-bios "$OVMF_CODE")
+            echo "::notice::Using OVMF BIOS: $OVMF_CODE"
           fi
-          if [[ -z "$OVMF" ]]; then
-            echo "::error::OVMF UEFI firmware was not found"
-            find /usr/share/OVMF /usr/share/ovmf -maxdepth 2 -type f -name '*.fd' -print 2>/dev/null || true
-            exit 1
-          fi
-          echo "::notice::Using OVMF firmware: $OVMF"
 
           set +e
           timeout --signal=TERM --kill-after=10s 300s \
@@ -150,7 +159,7 @@ jobs:
               -cpu qemu64 \
               -m 2048 \
               -smp 2 \
-              -bios "$OVMF" \
+              "${QEMU_FIRMWARE[@]}" \
               -cdrom "$ISO" \
               -boot order=d \
               -display none \
