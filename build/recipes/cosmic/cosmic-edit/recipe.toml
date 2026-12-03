@@ -10,7 +10,7 @@ dependencies = [
 script = """
 DYNAMIC_INIT
 export RUSTONIG_DYNAMIC_LIBONIG=1
-cookbook_cargo --locked --no-default-features
+cookbook_cargo --no-default-features
 
 mkdir -pv "${COOKBOOK_STAGE}/usr/share/ui/apps"
 cp -v "${COOKBOOK_RECIPE}/manifest" "${COOKBOOK_STAGE}/usr/share/ui/apps/30_cosmic-edit"
