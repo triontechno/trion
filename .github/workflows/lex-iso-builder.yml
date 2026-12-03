@@ -236,7 +236,10 @@ jobs:
             else
               status=$?
               echo "::error::$config recipe compilation failed (exit $status)"
-              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" | tail -n 80 || true
+              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:|ld:|undefined reference|cannot find|collect2|signal 9|killed' "$log" | tail -n 80 || true
+              echo "::group::OOM check ($config)"
+              sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 20 || true
+              echo "::endgroup::"
               echo "::group::Last 120 diagnostic lines ($config)"
               tail -n 120 "$log"
               echo "::endgroup::"
