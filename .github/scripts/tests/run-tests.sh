@@ -158,6 +158,53 @@ else
 fi
 expect_rc "missing archive rejected" 1 "$PKG" verify-archive "$WORK/none.tar.zst"
 
+echo "== compiled-state manifests and isolated restore"
+RESTORE_SOURCE="$WORK/restore-source"
+RESTORE_DEST="$WORK/restore-dest"
+mkdir -p "$RESTORE_SOURCE/build/repo" \
+  "$RESTORE_SOURCE/build/build/x86_64/desktop" \
+  "$RESTORE_SOURCE/build/build/x86_64/installer" \
+  "$RESTORE_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox" \
+  "$RESTORE_DEST/build/repo" \
+  "$RESTORE_DEST/build/build" \
+  "$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox"
+printf 'archive-package' >"$RESTORE_SOURCE/build/repo/pkg.pkgar"
+printf 'public-key' >"$RESTORE_SOURCE/build/build/id_ed25519.pub.toml"
+printf 'private-key' >"$RESTORE_SOURCE/build/build/id_ed25519.toml"
+touch "$RESTORE_SOURCE/build/build/x86_64/desktop/repo.tag"
+touch "$RESTORE_SOURCE/build/build/x86_64/installer/repo.tag"
+printf 'stage' >"$RESTORE_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar"
+printf 'meta' >"$RESTORE_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.toml"
+printf 'stamp' >"$RESTORE_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox/ci-inputs.sha256"
+{
+  echo 'state=complete'
+  echo 'commit=test-commit'
+  echo 'toolchain_fp=tc1'
+  echo 'tools_fp=tl1'
+  echo 'recipes_fp=rf1'
+  echo "signing_key_sha256=$(sha256sum "$RESTORE_SOURCE/build/build/id_ed25519.pub.toml" | cut -d' ' -f1)"
+  echo 'packages=1'
+} >"$RESTORE_SOURCE/build/ci-state.txt"
+(cd "$RESTORE_SOURCE" && tar -cf - build | zstd -q -o "$WORK/compiled.tar.zst")
+printf 'stale' >"$RESTORE_DEST/build/repo/stale.pkgar"
+printf 'stale-stage' >"$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stale.pkgar"
+GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
+  "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/restore.txt" 2>&1
+[[ ! -e "$RESTORE_DEST/build/repo/stale.pkgar" ]] && ok "restore removes packages from the old cache generation" || bad "stale package remained"
+[[ -f "$RESTORE_DEST/build/repo/pkg.pkgar" ]] && ok "restore promotes the staged repository" || bad "staged repository not promoted"
+[[ -f "$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "restore promotes package outputs" || bad "package outputs not promoted"
+[[ -f "$RESTORE_DEST/build/ci-state.txt" ]] && ok "restore carries the verified state manifest" || bad "state manifest not promoted"
+printf 'legacy-stale' >"$RESTORE_DEST/build/repo/legacy-stale.pkgar"
+(cd "$WORK/arch" && tar -cf - build | zstd -q -o "$WORK/legacy.tar.zst")
+GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
+  "$PKG" restore-packages "$WORK/legacy.tar.zst" >"$WORK/legacy.txt" 2>&1
+[[ -f "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "legacy archive is ignored without overlaying current cache" || bad "legacy archive modified current cache"
+GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc2 TOOLS_FP=tl1 \
+  "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/mismatch.txt" 2>&1
+[[ -f "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "toolchain-mismatched archive is ignored" || bad "incompatible archive was restored"
+expect_grep "legacy archive is explicitly rejected for reuse" 'no state manifest' "$WORK/legacy.txt"
+expect_grep "fingerprint mismatch is reported" 'incompatible toolchain_fp' "$WORK/mismatch.txt"
+
 echo "== smart logging"
 # shellcheck source=../ci-lib.sh
 (

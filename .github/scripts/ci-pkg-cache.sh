@@ -144,35 +144,170 @@ cmd_prefix_complete() {
   echo "$complete"
 }
 
+state_value() {
+  local file="$1" key="$2"
+  awk -F= -v key="$key" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$file"
+}
+
 cmd_manifest() {
+  local state="\${1:-incomplete}"
+  [[ "$state" == complete || "$state" == incomplete ]] || {
+    ci_fail "manifest state must be complete or incomplete"
+    return 2
+  }
+  mkdir -p build
   {
-    echo "commit=${GITHUB_SHA:-unknown}"
-    echo "toolchain_fp=${TOOLCHAIN_FP:-unset}"
-    echo "tools_fp=${TOOLS_FP:-unset}"
-    echo "recipes_fp=${RECIPES_FP:-unset}"
+    echo "state=$state"
+    echo "commit=\${GITHUB_SHA:-unknown}"
+    echo "toolchain_fp=\${TOOLCHAIN_FP:-unset}"
+    echo "tools_fp=\${TOOLS_FP:-unset}"
+    echo "recipes_fp=\${RECIPES_FP:-unset}"
     echo "signing_key_sha256=$(key_fingerprint)"
-    echo "packages=$(find build/repo -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
+    echo "packages=$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
   } >build/ci-state.txt
+  ci_note "compiled-state manifest: $state"
 }
 
 cmd_check_state() {
-  [[ -f build/ci-state.txt ]] || { ci_fail "archive has no ci-state.txt; it was not produced by this pipeline"; return 1; }
-  [[ -f "$KEY_PUB" && -f "$KEY_SEC" ]] || { ci_fail "archive does not contain the package-signing key; its packages cannot be verified by the installer"; return 1; }
-  local recorded
-  recorded="$(grep '^signing_key_sha256=' build/ci-state.txt | cut -d= -f2)"
-  if [[ "$recorded" != "$(key_fingerprint)" ]]; then
-    ci_fail "signing key does not match the key recorded for the archived packages"
+  [[ -f build/ci-state.txt ]] || { ci_fail "compiled-state manifest is missing"; return 1; }
+  [[ "$(state_value build/ci-state.txt state)" == complete ]] || {
+    ci_fail "compiled state is incomplete; ISO-only assembly is not allowed"
     return 1
-  fi
-  local field have want
+  }
+  [[ -f "$KEY_PUB" && -f "$KEY_SEC" ]] || { ci_fail "package-signing key pair is missing"; return 1; }
+
+  local field have want recorded packages actual
   for field in toolchain_fp tools_fp; do
-    have="$(grep "^$field=" build/ci-state.txt | cut -d= -f2)"
-    want="${TOOLCHAIN_FP:-}"; [[ "$field" == tools_fp ]] && want="${TOOLS_FP:-}"
-    if [[ -n "$want" && "$have" != "$want" ]]; then
-      ci_warn "reused packages were built with a different $field than this checkout; ISO contents follow the archive, not this commit"
+    have="$(state_value build/ci-state.txt "$field")"
+    want="\${TOOLCHAIN_FP:-}"
+    [[ "$field" == tools_fp ]] && want="\${TOOLS_FP:-}"
+    if [[ -z "$want" || "$have" != "$want" ]]; then
+      ci_fail "compiled state has an incompatible $field"
+      return 1
     fi
   done
-  ci_note "reused state verified: $(grep '^packages=' build/ci-state.txt | cut -d= -f2) packages, commit $(grep '^commit=' build/ci-state.txt | cut -d= -f2 | cut -c1-7)"
+  if [[ "\${REQUIRE_RECIPES_FP:-0}" == 1 ]]; then
+    have="$(state_value build/ci-state.txt recipes_fp)"
+    [[ -n "\${RECIPES_FP:-}" && "$have" == "$RECIPES_FP" ]] || {
+      ci_fail "compiled state does not match this checkout's recipe fingerprint"
+      return 1
+    }
+  fi
+
+  recorded="$(state_value build/ci-state.txt signing_key_sha256)"
+  [[ -n "$recorded" && "$recorded" == "$(key_fingerprint)" ]] || {
+    ci_fail "package-signing key does not match the compiled-state manifest"
+    return 1
+  }
+  packages="$(state_value build/ci-state.txt packages)"
+  actual="$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
+  [[ "$packages" =~ ^[0-9]+$ && "$packages" -gt 0 && "$packages" == "$actual" ]] || {
+    ci_fail "compiled repository package count is missing or inconsistent"
+    return 1
+  }
+  for config in desktop installer; do
+    [[ -f "build/build/x86_64/$config/repo.tag" ]] || {
+      ci_fail "compiled repository is missing the $config repo.tag"
+      return 1
+    }
+  done
+  ci_note "compiled state verified: $packages packages, commit $(state_value build/ci-state.txt commit | cut -c1-7)"
+}
+
+cmd_restore_packages() {
+  local archive="$1" stage manifest state have want recorded packages actual file rel field
+  cmd_verify_archive "$archive"
+  stage="$(mktemp -d)"
+  if ! tar -I zstdmt -xpf "$archive" -C "$stage"; then
+    rm -rf "$stage"
+    ci_fail "could not extract compiled-package archive into staging"
+    return 1
+  fi
+  manifest="$stage/build/ci-state.txt"
+
+  # The pinned historical fallback predates manifests. Ignore it rather than
+  # overlaying its unstamped package files onto the current Actions cache.
+  if [[ ! -f "$manifest" ]]; then
+    rm -rf "$stage"
+    ci_warn "compiled-package archive has no state manifest; kept the current fingerprinted Actions cache"
+    ci_output restored false
+    return 0
+  fi
+  state="$(state_value "$manifest" state)"
+  if [[ "$state" != complete ]]; then
+    rm -rf "$stage"
+    ci_warn "compiled-package archive is not a complete build; kept the current Actions cache"
+    ci_output restored false
+    return 0
+  fi
+
+  for field in toolchain_fp tools_fp; do
+    have="$(state_value "$manifest" "$field")"
+    want="\${TOOLCHAIN_FP:-}"
+    [[ "$field" == tools_fp ]] && want="\${TOOLS_FP:-}"
+    if [[ -z "$want" || "$have" != "$want" ]]; then
+      rm -rf "$stage"
+      ci_warn "compiled-package archive has incompatible $field; kept the current Actions cache"
+      ci_output restored false
+      return 0
+    fi
+  done
+
+  [[ -d "$stage/build/repo" && -f "$stage/build/build/id_ed25519.pub.toml" && -f "$stage/build/build/id_ed25519.toml" ]] || {
+    rm -rf "$stage"
+    ci_fail "compiled-package archive is missing its repository or signing key pair"
+    return 1
+  }
+  recorded="$(state_value "$manifest" signing_key_sha256)"
+  actual="$(sha256sum "$stage/build/build/id_ed25519.pub.toml" | cut -d' ' -f1)"
+  [[ -n "$recorded" && "$recorded" == "$actual" ]] || {
+    rm -rf "$stage"
+    ci_fail "compiled-package archive signing key does not match its manifest"
+    return 1
+  }
+  packages="$(state_value "$manifest" packages)"
+  actual="$(find "$stage/build/repo" -type f -name '*.pkgar' | wc -l | tr -d ' ')"
+  [[ "$packages" =~ ^[0-9]+$ && "$packages" -gt 0 && "$packages" == "$actual" ]] || {
+    rm -rf "$stage"
+    ci_fail "compiled-package archive package count is missing or inconsistent"
+    return 1
+  }
+  for config in desktop installer; do
+    [[ -f "$stage/build/build/x86_64/$config/repo.tag" ]] || {
+      rm -rf "$stage"
+      ci_fail "compiled-package archive is missing the $config repo.tag"
+      return 1
+    }
+  done
+
+  # Replace rather than overlay: files absent from the archive must not survive
+  # from another cache generation or from a different signing-key state.
+  rm -rf build/repo
+  rm -f "$KEY_PUB" "$KEY_SEC" build/ci-state.txt
+  find build/build/x86_64 -type f -name repo.tag -delete 2>/dev/null || true
+  find build/recipes \( -path '*/source' -o -path '*/source.tmp' \) -prune -o \
+    -type f -path '*/target/*' \
+    \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name "$STAMP_NAME" \) -delete
+
+  cp -a "$stage/build/repo" build/repo
+  install -D -m 600 "$stage/build/build/id_ed25519.toml" "$KEY_SEC"
+  install -D -m 644 "$stage/build/build/id_ed25519.pub.toml" "$KEY_PUB"
+  while IFS= read -r -d '' file; do
+    rel="\${file#"$stage/"}"
+    mkdir -p "$(dirname "$rel")"
+    cp -p "$file" "$rel"
+  done < <(find "$stage/build/build/x86_64" -type f -name repo.tag -print0)
+  while IFS= read -r -d '' file; do
+    rel="\${file#"$stage/"}"
+    mkdir -p "$(dirname "$rel")"
+    cp -p "$file" "$rel"
+  done < <(find "$stage/build/recipes" \( -path '*/source' -o -path '*/source.tmp' \) -prune -o \
+    -type f -path '*/target/*' \
+    \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name "$STAMP_NAME" \) -print0)
+  cp "$manifest" build/ci-state.txt
+  rm -rf "$stage"
+  ci_note "restored $packages fingerprint-compatible compiled packages without overlaying cache contents"
+  ci_output restored true
 }
 
 cmd_verify_archive() {
@@ -197,8 +332,9 @@ case "${1:-}" in
   validate) cmd_validate ;;
   stamp) cmd_stamp ;;
   prefix-complete) cmd_prefix_complete ;;
-  manifest) cmd_manifest ;;
+  manifest) cmd_manifest "${2:-incomplete}" ;;
   check-state) cmd_check_state ;;
   verify-archive) cmd_verify_archive "${2:?archive path required}" ;;
-  *) echo "usage: $0 {validate|stamp|prefix-complete|manifest|check-state|verify-archive FILE}" >&2; exit 2 ;;
+  restore-packages) cmd_restore_packages "${2:?archive path required}" ;;
+  *) echo "usage: $0 {validate|stamp|prefix-complete|manifest [complete|incomplete]|check-state|verify-archive FILE|restore-packages FILE}" >&2; exit 2 ;;
 esac

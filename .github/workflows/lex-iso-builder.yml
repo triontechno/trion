@@ -169,6 +169,14 @@ jobs:
             core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
+      - name: Run CI helper and cookbook regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "CI helper regression tests" bash .github/scripts/tests/run-tests.sh
+          ci_run "cookbook unit tests" cargo test --manifest-path build/Cargo.toml --lib --locked --no-default-features
+
       # sccache's GitHub Actions backend uploads each object as soon as rustc or the C
       # compiler produces it, so a failed build keeps every completed compilation. The
       # three caches below persist the remaining state:
@@ -205,6 +213,7 @@ jobs:
         with:
           path: |
             build/repo
+            build/ci-state.txt
             build/build/id_ed25519.toml
             build/build/id_ed25519.pub.toml
             build/recipes/**/target/*/stage*.pkgar
@@ -226,59 +235,14 @@ jobs:
           github-token: ${{ github.token }}
           path: reuse-packages
 
-      - name: Restore toolchain prefix from an earlier run
-        if: ${{ steps.reuse.outputs.run_id != '' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: lex-toolchain-prefix
-          run-id: ${{ steps.reuse.outputs.run_id }}
-          github-token: ${{ github.token }}
-          path: reuse-prefix
-
-      - name: Verify and unpack artifacts from the earlier run
+      - name: Restore fingerprint-compatible compiled packages
         if: ${{ steps.reuse.outputs.run_id != '' }}
         shell: bash
-        env:
-          MODE: ${{ steps.reuse.outputs.mode }}
-          REUSE_RUN_ID: ${{ steps.reuse.outputs.run_id }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
-          for archive in reuse-packages/lex-compiled-packages.tar.zst reuse-prefix/lex-toolchain-prefix.tar.zst; do
-            .github/scripts/ci-pkg-cache.sh verify-archive "$archive"
-          done
-          ci_run "unpack reused packages" tar -I zstdmt -xpf reuse-packages/lex-compiled-packages.tar.zst
-          ci_run "unpack reused toolchain" tar -I zstdmt -xpf reuse-prefix/lex-toolchain-prefix.tar.zst
-          rm -rf reuse-packages reuse-prefix
-          # The pinned, fully green fallback predates ci-state.txt. Adopt it only by its
-          # exact run ID, recording unknown build fingerprints and the archived signing key.
-          # All other runs must carry their own manifest and pass the normal provenance check.
-          if [[ ! -f build/ci-state.txt && "$REUSE_RUN_ID" == "47280205103" ]]; then
-            [[ -f build/build/id_ed25519.pub.toml && -f build/build/id_ed25519.toml ]] || {
-              ci_fail "legacy fallback archive is missing its package-signing key"; exit 1;
-            }
-            {
-              echo "commit=31bc194c6e54a74965b9db47040a0a553aba7820"
-              echo "source_run=47280205103"
-              echo "toolchain_fp=unknown-legacy"
-              echo "tools_fp=unknown-legacy"
-              echo "recipes_fp=unknown-legacy"
-              echo "signing_key_sha256=$(sha256sum build/build/id_ed25519.pub.toml | cut -d' ' -f1)"
-              echo "packages=$(find build/repo -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
-            } > build/ci-state.txt
-            ci_note "adopted pinned legacy cache metadata from run 47280205103"
-          fi
-          .github/scripts/ci-pkg-cache.sh check-state
-          # An ISO-only run intentionally consumes the exact archived repository. A
-          # compile+ISO run must never mix old repository packages with packages rebuilt
-          # under the restored signing key: discard the published repo and regenerate it.
-          if [[ "${MODE:-both}" == iso ]]; then
-            find build/build -type f -name repo.tag -exec touch {} +
-          else
-            rm -rf build/repo
-            find build/build -type f -name repo.tag -delete
-            ci_note "discarded archived package repository; next stage rebuilds it with the restored signing key"
-          fi
+          .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
+          rm -rf reuse-packages
 
       - name: Compile all recipes
         id: compile
@@ -311,7 +275,12 @@ jobs:
       - name: Record compiled state
         if: ${{ always() && steps.compile.outcome != 'skipped' }}
         shell: bash
-        run: .github/scripts/ci-pkg-cache.sh manifest
+        env:
+          COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+        run: |
+          state=incomplete
+          [[ "$COMPILE_OUTCOME" == success ]] && state=complete
+          .github/scripts/ci-pkg-cache.sh manifest "$state"
 
       - name: Check toolchain prefix is complete
         id: prefix-state
@@ -416,11 +385,15 @@ jobs:
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
-          test -d build/repo || { ci_fail "No compiled repo found. Run the workflow with mode=compile first, or pass reuse_run_id."; exit 1; }
-          for config in desktop installer; do
-            test -f "build/build/x86_64/$config/repo.tag" || { ci_fail "Missing $config repo.tag. Run mode=compile first."; exit 1; }
-          done
-          test -f build/build/id_ed25519.pub.toml || { ci_fail "Missing package-signing key; the installer could not verify packages."; exit 1; }
+          REQUIRE_RECIPES_FP=1 .github/scripts/ci-pkg-cache.sh check-state
+
+      - name: Verify all compiled package signatures
+        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "package signature verification" cargo run --quiet --release --manifest-path build/Cargo.toml --bin repo_verify -- build/repo build/build/id_ed25519.pub.toml
 
       - name: Build Lex Live ISO
         id: build-live

@@ -20,6 +20,10 @@ name = "repo_builder"
 path = "code/bin/repo_builder.rs"
 
 [[bin]]
+name = "repo_verify"
+path = "code/bin/repo_verify.rs"
+
+[[bin]]
 name = "repo_editor"
 path = "code/bin/repo_editor/main.rs"
 
