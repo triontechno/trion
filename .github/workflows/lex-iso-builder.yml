@@ -420,7 +420,7 @@ jobs:
 
       - name: Build Lex Installer ISO
         id: build-installer
-        if: ${{ github.event.inputs.mode != 'compile' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
