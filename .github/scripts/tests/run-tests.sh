@@ -170,7 +170,8 @@ mkdir -p "$RESTORE_SOURCE/build/repo" \
   "$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox"
 printf 'archive-package' >"$RESTORE_SOURCE/build/repo/pkg.pkgar"
 printf 'public-key' >"$RESTORE_SOURCE/build/build/id_ed25519.pub.toml"
-printf 'private-key' >"$RESTORE_SOURCE/build/build/id_ed25519.toml"
+# The downloadable package artifact intentionally excludes the private signing key.
+printf 'stale-private-key' >"$RESTORE_DEST/build/build/id_ed25519.toml"
 touch "$RESTORE_SOURCE/build/build/x86_64/desktop/repo.tag"
 touch "$RESTORE_SOURCE/build/build/x86_64/installer/repo.tag"
 printf 'stage' >"$RESTORE_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar"
@@ -199,6 +200,16 @@ fi
 [[ -f "$RESTORE_DEST/build/repo/pkg.pkgar" ]] && ok "restore promotes the staged repository" || bad "staged repository not promoted"
 [[ -f "$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "restore promotes package outputs" || bad "package outputs not promoted"
 [[ -f "$RESTORE_DEST/build/ci-state.txt" ]] && ok "restore carries the verified state manifest" || bad "state manifest not promoted"
+[[ ! -e "$RESTORE_DEST/build/build/id_ed25519.toml" ]] && ok "restore never promotes or retains a private signing key from an artifact" || bad "private signing key survived artifact restore"
+GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
+  "$PKG" check-state >"$WORK/strict-state.txt" 2>&1
+strict_state_rc=$?
+if ((strict_state_rc == 0)); then ok "strict manifest check accepts public-key-only ISO state"; else
+  bad "strict state check rejected a complete public-key-only package set"
+  sed 's/^/       | /' "$WORK/strict-state.txt" | tail -n 20
+fi
+expect_rc "compile-capable state requires the private key in the runner cache" 1 env GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 REQUIRE_SIGNING_PRIVATE_KEY=1 "$PKG" check-state
+expect_grep "private-key requirement is explicit" 'private key is missing' "$WORK/out.txt"
 LEGACY_SOURCE="$WORK/legacy-source"
 mkdir -p "$LEGACY_SOURCE/build/repo" \
   "$LEGACY_SOURCE/build/build/x86_64/desktop" \
@@ -219,6 +230,7 @@ GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
 [[ ! -e "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "legacy restore replaces rather than overlays old packages" || bad "old package survived legacy restore"
 [[ ! -e "$RESTORE_DEST/build/ci-state.txt" ]] && ok "legacy restore does not invent provenance metadata" || bad "legacy restore fabricated a state manifest"
 [[ -f "$RESTORE_DEST/build/build/id_ed25519.pub.toml" ]] && ok "legacy signing public key survives archive promotion" || bad "legacy signing public key was removed"
+[[ ! -e "$RESTORE_DEST/build/build/id_ed25519.toml" ]] && ok "legacy ISO restore discards an unrelated private key" || bad "stale private signing key survived legacy restore"
 GITHUB_WORKSPACE="$RESTORE_DEST" ALLOW_STALE_CACHE=1 TOOLCHAIN_FP=tc2 TOOLS_FP=tl1 \
   "$PKG" check-state >"$WORK/legacy-state.txt" 2>&1
 expect_grep "legacy package set passes structural state checks" 'frozen cache reuse' "$WORK/legacy-state.txt"
