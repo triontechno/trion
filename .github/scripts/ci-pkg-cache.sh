@@ -176,7 +176,7 @@ cmd_check_state() {
     return 1
   fi
   [[ -f "$KEY_PUB" ]] || { ci_fail "package-signing public key is missing"; return 1; }
-  if [[ "$allow_stale" != 1 && ! -f "$KEY_SEC" ]]; then
+  if [[ "${REQUIRE_SIGNING_PRIVATE_KEY:-0}" == 1 && ! -f "$KEY_SEC" ]]; then
     ci_fail "package-signing private key is missing for a compile-capable cache"
     return 1
   fi
@@ -316,9 +316,9 @@ cmd_restore_packages() {
     \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name "$STAMP_NAME" \) -delete
 
   cp -a "$stage/build/repo" build/repo
-  if [[ -f "$stage/build/build/id_ed25519.toml" ]]; then
-    install -D -m 600 "$stage/build/build/id_ed25519.toml" "$KEY_SEC"
-  fi
+  # ISO-only package artifacts need the public key, not the private signing key.
+  # Clear any unrelated cached private key so it cannot be paired with this archive.
+  rm -f "$KEY_SEC"
   if [[ -f "$stage/build/build/id_ed25519.pub.toml" ]]; then
     install -D -m 644 "$stage/build/build/id_ed25519.pub.toml" "$KEY_PUB"
   fi
