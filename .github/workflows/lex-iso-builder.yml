@@ -298,7 +298,24 @@ jobs:
             CI_RETRIES=3 ci_run "fetch sources ($config)" make "${args[@]}" fetch
             # Sources are fetched now: keep only packages whose inputs are unchanged.
             .github/scripts/ci-pkg-cache.sh validate
-            if ! ci_run "compile recipes ($config)" make "${args[@]}" repo; then
+
+            # Ask the cookbook for its exact recipe plan. The build emits one completion
+            # line per recipe, so ci_run can report completed/total without guessing.
+            plan_log="$CI_LOG_DIR/recipe-plan-$config.log"
+            if ! make "${args[@]}" repo-tree >"$plan_log" 2>&1; then
+              ci_fail "could not calculate the $config recipe plan"
+              _ci_clean <"$plan_log" | tail -n 20
+              exit 1
+            fi
+            recipe_total="$(sed -nE 's/.*Build summary: [0-9]+ need build with total of ([0-9]+) recipes?.*/\\1/p' "$plan_log" | tail -n 1)"
+            if [[ ! "$recipe_total" =~ ^[0-9]+$ ]]; then
+              ci_warn "cookbook did not report a recipe total for $config; heartbeat will show completed count only"
+              recipe_total=0
+            else
+              ci_note "$config recipe plan: $recipe_total recipes"
+            fi
+
+            if ! CI_PROGRESS_TOTAL="$recipe_total" ci_run "compile recipes ($config)" make "${args[@]}" repo; then
               ci_warn "OOM check ($config)"
               sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
               exit 1
