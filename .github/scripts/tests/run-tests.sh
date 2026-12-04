@@ -199,17 +199,32 @@ fi
 [[ -f "$RESTORE_DEST/build/repo/pkg.pkgar" ]] && ok "restore promotes the staged repository" || bad "staged repository not promoted"
 [[ -f "$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "restore promotes package outputs" || bad "package outputs not promoted"
 [[ -f "$RESTORE_DEST/build/ci-state.txt" ]] && ok "restore carries the verified state manifest" || bad "state manifest not promoted"
-mkdir -p "$RESTORE_DEST/build/repo"
-printf 'legacy-stale' >"$RESTORE_DEST/build/repo/legacy-stale.pkgar"
-(cd "$WORK/arch" && tar -cf - build | zstd -q -o "$WORK/legacy.tar.zst")
+LEGACY_SOURCE="$WORK/legacy-source"
+mkdir -p "$LEGACY_SOURCE/build/repo" \
+  "$LEGACY_SOURCE/build/build/x86_64/desktop" \
+  "$LEGACY_SOURCE/build/build/x86_64/installer" \
+  "$LEGACY_SOURCE/build/build" \
+  "$LEGACY_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox"
+printf 'legacy-package' >"$LEGACY_SOURCE/build/repo/legacy-package.pkgar"
+printf 'legacy-public-key' >"$LEGACY_SOURCE/build/build/id_ed25519.pub.toml"
+printf 'legacy-private-key' >"$LEGACY_SOURCE/build/build/id_ed25519.toml"
+touch "$LEGACY_SOURCE/build/build/x86_64/desktop/repo.tag"
+touch "$LEGACY_SOURCE/build/build/x86_64/installer/repo.tag"
+printf 'legacy-stage' >"$LEGACY_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar"
+(cd "$LEGACY_SOURCE" && tar -cf - build | zstd -q -o "$WORK/legacy.tar.zst")
+printf 'stale' >"$RESTORE_DEST/build/repo/legacy-stale.pkgar"
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
   "$PKG" restore-packages "$WORK/legacy.tar.zst" >"$WORK/legacy.txt" 2>&1
-[[ -f "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "legacy archive is ignored without overlaying current cache" || bad "legacy archive modified current cache"
+[[ -f "$RESTORE_DEST/build/repo/legacy-package.pkgar" ]] && ok "legacy archive is reused even without a manifest" || bad "legacy package archive was not restored"
+[[ ! -e "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "legacy restore replaces rather than overlays old packages" || bad "old package survived legacy restore"
+[[ ! -e "$RESTORE_DEST/build/ci-state.txt" ]] && ok "legacy restore does not invent provenance metadata" || bad "legacy restore fabricated a state manifest"
+GITHUB_WORKSPACE="$RESTORE_DEST" ALLOW_STALE_CACHE=1 TOOLCHAIN_FP=tc2 TOOLS_FP=tl1 \
+  "$PKG" check-state >"$WORK/legacy-state.txt" 2>&1
+expect_grep "legacy package set passes structural state checks" 'frozen cache reuse' "$WORK/legacy-state.txt"
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc2 TOOLS_FP=tl1 \
   "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/mismatch.txt" 2>&1
-[[ -f "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "toolchain-mismatched archive is ignored" || bad "incompatible archive was restored"
-expect_grep "legacy archive is explicitly rejected for reuse" 'no state manifest' "$WORK/legacy.txt"
-expect_grep "fingerprint mismatch is reported" 'incompatible toolchain_fp' "$WORK/mismatch.txt"
+[[ -f "$RESTORE_DEST/build/repo/pkg.pkgar" ]] && ok "complete archive is reused across toolchain fingerprint changes" || bad "mismatched-fingerprint archive was not restored"
+[[ ! -e "$RESTORE_DEST/build/repo/legacy-package.pkgar" ]] && ok "new selected package set replaces legacy packages" || bad "old legacy package survived replacement"
 
 echo "== smart logging"
 # shellcheck source=../ci-lib.sh
