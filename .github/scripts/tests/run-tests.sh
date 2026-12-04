@@ -190,10 +190,16 @@ printf 'stale' >"$RESTORE_DEST/build/repo/stale.pkgar"
 printf 'stale-stage' >"$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stale.pkgar"
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
   "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/restore.txt" 2>&1
+restore_rc=$?
+if ((restore_rc == 0)); then ok "restore command returns success"; else
+  bad "restore command failed (exit $restore_rc)"
+  sed 's/^/       | /' "$WORK/restore.txt" | head -n 20
+fi
 [[ ! -e "$RESTORE_DEST/build/repo/stale.pkgar" ]] && ok "restore removes packages from the old cache generation" || bad "stale package remained"
 [[ -f "$RESTORE_DEST/build/repo/pkg.pkgar" ]] && ok "restore promotes the staged repository" || bad "staged repository not promoted"
 [[ -f "$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "restore promotes package outputs" || bad "package outputs not promoted"
 [[ -f "$RESTORE_DEST/build/ci-state.txt" ]] && ok "restore carries the verified state manifest" || bad "state manifest not promoted"
+mkdir -p "$RESTORE_DEST/build/repo"
 printf 'legacy-stale' >"$RESTORE_DEST/build/repo/legacy-stale.pkgar"
 (cd "$WORK/arch" && tar -cf - build | zstd -q -o "$WORK/legacy.tar.zst")
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
