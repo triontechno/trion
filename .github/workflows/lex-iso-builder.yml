@@ -175,7 +175,7 @@ jobs:
           set -euo pipefail
           source .github/scripts/ci-lib.sh
           ci_run "CI helper regression tests" bash .github/scripts/tests/run-tests.sh
-          ci_run "cookbook unit tests" cargo test --manifest-path build/Cargo.toml --lib --locked --no-default-features
+          ci_run "cookbook unit tests" cargo test --manifest-path build/Cargo.toml --lib --locked
 
       # sccache's GitHub Actions backend uploads each object as soon as rustc or the C
       # compiler produces it, so a failed build keeps every completed compilation. The
