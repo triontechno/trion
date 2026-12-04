@@ -203,21 +203,22 @@ LEGACY_SOURCE="$WORK/legacy-source"
 mkdir -p "$LEGACY_SOURCE/build/repo" \
   "$LEGACY_SOURCE/build/build/x86_64/desktop" \
   "$LEGACY_SOURCE/build/build/x86_64/installer" \
-  "$LEGACY_SOURCE/build/build" \
   "$LEGACY_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox"
 printf 'legacy-package' >"$LEGACY_SOURCE/build/repo/legacy-package.pkgar"
-printf 'legacy-public-key' >"$LEGACY_SOURCE/build/build/id_ed25519.pub.toml"
-printf 'legacy-private-key' >"$LEGACY_SOURCE/build/build/id_ed25519.toml"
 touch "$LEGACY_SOURCE/build/build/x86_64/desktop/repo.tag"
 touch "$LEGACY_SOURCE/build/build/x86_64/installer/repo.tag"
 printf 'legacy-stage' >"$LEGACY_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-redox/stage.pkgar"
 (cd "$LEGACY_SOURCE" && tar -cf - build | zstd -q -o "$WORK/legacy.tar.zst")
+mkdir -p "$RESTORE_DEST/build/build"
+printf 'legacy-public-key' >"$RESTORE_DEST/build/build/id_ed25519.pub.toml"
+printf 'legacy-private-key' >"$RESTORE_DEST/build/build/id_ed25519.toml"
 printf 'stale' >"$RESTORE_DEST/build/repo/legacy-stale.pkgar"
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
   "$PKG" restore-packages "$WORK/legacy.tar.zst" >"$WORK/legacy.txt" 2>&1
-[[ -f "$RESTORE_DEST/build/repo/legacy-package.pkgar" ]] && ok "legacy archive is reused even without a manifest" || bad "legacy package archive was not restored"
+[[ -f "$RESTORE_DEST/build/repo/legacy-package.pkgar" ]] && ok "legacy archive is reused with separately restored signing key" || bad "legacy package archive was not restored"
 [[ ! -e "$RESTORE_DEST/build/repo/legacy-stale.pkgar" ]] && ok "legacy restore replaces rather than overlays old packages" || bad "old package survived legacy restore"
 [[ ! -e "$RESTORE_DEST/build/ci-state.txt" ]] && ok "legacy restore does not invent provenance metadata" || bad "legacy restore fabricated a state manifest"
+[[ -f "$RESTORE_DEST/build/build/id_ed25519.pub.toml" ]] && ok "legacy signing public key survives archive promotion" || bad "legacy signing public key was removed"
 GITHUB_WORKSPACE="$RESTORE_DEST" ALLOW_STALE_CACHE=1 TOOLCHAIN_FP=tc2 TOOLS_FP=tl1 \
   "$PKG" check-state >"$WORK/legacy-state.txt" 2>&1
 expect_grep "legacy package set passes structural state checks" 'frozen cache reuse' "$WORK/legacy-state.txt"

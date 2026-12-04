@@ -257,6 +257,24 @@ jobs:
           github-token: ${{ github.token }}
           path: reuse-packages
 
+      # The historical successful run did not include the keypair in its tar.zst package
+      # artifact. It saved the signing keys in this separate Actions cache instead.
+      # Restore that exact legacy cache only for the pinned legacy seed run.
+      - name: Restore legacy package signing-key cache
+        if: ${{ steps.reuse.outputs.run_id == '47280205103' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/build/podman
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-deps-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-legacy-seed
+          restore-keys: |
+            lex-deps-${{ runner.os }}-
+
       - name: Restore existing compiled packages
         id: restore-packages
         if: ${{ steps.reuse.outputs.run_id != '' }}

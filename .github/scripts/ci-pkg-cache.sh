@@ -175,7 +175,11 @@ cmd_check_state() {
     ci_fail "compiled state is explicitly incomplete"
     return 1
   fi
-  [[ -f "$KEY_PUB" && -f "$KEY_SEC" ]] || { ci_fail "package-signing key pair is missing"; return 1; }
+  [[ -f "$KEY_PUB" ]] || { ci_fail "package-signing public key is missing"; return 1; }
+  if [[ "$allow_stale" != 1 && ! -f "$KEY_SEC" ]]; then
+    ci_fail "package-signing private key is missing for a compile-capable cache"
+    return 1
+  fi
 
   if [[ "$allow_stale" != 1 ]]; then
     local field have want
@@ -254,12 +258,21 @@ cmd_restore_packages() {
     ci_warn "using legacy compiled-package archive without a state manifest"
   fi
 
-  [[ -d "$stage/build/repo" && -f "$stage/build/build/id_ed25519.pub.toml" && -f "$stage/build/build/id_ed25519.toml" ]] || {
+  [[ -d "$stage/build/repo" ]] || {
     rm -rf "$stage"
-    ci_fail "compiled-package archive is missing its repository or signing key pair"
+    ci_fail "compiled-package archive is missing build/repo"
     return 1
   }
-  actual="$(sha256sum "$stage/build/build/id_ed25519.pub.toml" | cut -d' ' -f1)"
+  local archive_pub="$stage/build/build/id_ed25519.pub.toml"
+  if [[ ! -f "$archive_pub" ]]; then
+    archive_pub="$KEY_PUB"
+  fi
+  [[ -f "$archive_pub" ]] || {
+    rm -rf "$stage"
+    ci_fail "legacy package archive has no public key; the matching legacy signing-key cache was not restored"
+    return 1
+  }
+  actual="$(sha256sum "$archive_pub" | cut -d' ' -f1)"
   if [[ -f "$manifest" ]]; then
     recorded="$(state_value "$manifest" signing_key_sha256)"
     [[ -n "$recorded" && "$recorded" == "$actual" ]] || {
@@ -296,15 +309,20 @@ cmd_restore_packages() {
   # Replace rather than overlay: files absent from the archive must not survive
   # from another cache generation or from a different signing-key state.
   rm -rf build/repo
-  rm -f "$KEY_PUB" "$KEY_SEC" build/ci-state.txt
+  rm -f build/ci-state.txt
   find build/build/x86_64 -type f -name repo.tag -delete 2>/dev/null || true
   find build/recipes -type f -path '*/target/*' \
     ! -path '*/source/*' ! -path '*/source.tmp/*' \
     \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name "$STAMP_NAME" \) -delete
 
   cp -a "$stage/build/repo" build/repo
-  install -D -m 600 "$stage/build/build/id_ed25519.toml" "$KEY_SEC"
-  install -D -m 644 "$stage/build/build/id_ed25519.pub.toml" "$KEY_PUB"
+  if [[ -f "$stage/build/build/id_ed25519.toml" ]]; then
+    install -D -m 600 "$stage/build/build/id_ed25519.toml" "$KEY_SEC"
+  fi
+  if [[ -f "$stage/build/build/id_ed25519.pub.toml" ]]; then
+    install -D -m 644 "$stage/build/build/id_ed25519.pub.toml" "$KEY_PUB"
+  fi
+  [[ -f "$KEY_PUB" ]] || { rm -rf "$stage"; ci_fail "signing public key is missing after package restore"; return 1; }
   while IFS= read -r -d '' file; do
     rel="${file#"$stage/"}"
     mkdir -p "$(dirname "$rel")"
