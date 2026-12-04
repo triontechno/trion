@@ -122,7 +122,7 @@ jobs:
         shell: bash
         env:
           INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
-          INPUT_MODE: ${{ steps.reuse.outputs.mode }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
           EVENT_NAME: ${{ github.event_name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           DEFAULT_RUN_ID: "47280205103"
@@ -237,7 +237,7 @@ jobs:
         if: ${{ steps.reuse.outputs.run_id != '' }}
         shell: bash
         env:
-          MODE: ${{ github.event.inputs.mode }}
+          MODE: ${{ steps.reuse.outputs.mode }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
@@ -444,7 +444,7 @@ jobs:
       # This exercises the installed layout, not the graphical installer's own UI flow.
       - name: Build installed-system disk image
         id: build-disk
-        if: ${{ github.event.inputs.mode != 'compile' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -512,7 +512,7 @@ jobs:
   validate:
     name: UEFI validation
     needs: build-isos
-    if: ${{ github.event.inputs.mode != 'compile' }}
+    if: ${{ steps.reuse.outputs.mode != 'compile' }}
     permissions:
       actions: read
       contents: read
@@ -532,7 +532,7 @@ jobs:
         env:
           BUILD_RESULT: ${{ needs.build-isos.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
-          MODE: ${{ github.event.inputs.mode }}
+          MODE: ${{ steps.reuse.outputs.mode }}
           EVENT_ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
