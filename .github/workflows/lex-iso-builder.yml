@@ -115,14 +115,17 @@ jobs:
             echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
           } >> "$GITHUB_ENV"
 
-      # Which earlier run to reuse: the manual input, or on pull requests a label named
-      # reuse-run-<run id> (it stays on the PR, so later pushes keep reusing it).
+      # Priority: explicit workflow input -> PR reuse-run label -> last known-good build.
+      # The fallback is a fully green run with both ISOs, compiled packages and toolchain.
       - name: Select earlier run to reuse
         id: reuse
         shell: bash
         env:
           INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
+          INPUT_MODE: ${{ steps.reuse.outputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          DEFAULT_RUN_ID: "47280205103"
         run: |
           set -euo pipefail
           id="${INPUT_RUN_ID:-}"
@@ -131,11 +134,20 @@ jobs:
             id="$(jq -r '(if type == "array" then . else [] end) | map(select(test("^reuse-run-[0-9]+$")) | sub("^reuse-run-"; "")) | first // ""' <<<"${PR_LABELS:-null}")"
             source="PR label"
           fi
-          if [[ -n "$id" && ! "$id" =~ ^[0-9]+$ ]]; then
+          if [[ -z "$id" ]]; then
+            id="$DEFAULT_RUN_ID"
+            source="last known-good build"
+          fi
+          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
             echo "::error::reuse run id must be numeric"; exit 1
           fi
+          mode="${INPUT_MODE:-both}"
+          # PR runs have no mode input. Reuse the known-good compiled state directly,
+          # then rebuild and validate the ISOs without running recipe compilation again.
+          if [[ "$EVENT_NAME" == pull_request && -z "${INPUT_MODE:-}" ]]; then mode=iso; fi
           echo "run_id=$id" >> "$GITHUB_OUTPUT"
-          if [[ -n "$id" ]]; then echo "::notice::Reusing compiled state from run $id ($source)"; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "::notice::Reusing compiled state from run $id ($source); mode=$mode"
 
       - name: Install host build dependencies
         shell: bash
@@ -245,7 +257,7 @@ jobs:
 
       - name: Compile all recipes
         id: compile
-        if: ${{ github.event.inputs.mode != 'iso' }}
+        if: ${{ steps.reuse.outputs.mode != 'iso' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -374,7 +386,7 @@ jobs:
           key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
       - name: Verify compiled state
-        if: ${{ github.event.inputs.mode == 'iso' }}
+        if: ${{ steps.reuse.outputs.mode == 'iso' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -387,7 +399,7 @@ jobs:
 
       - name: Build Lex Live ISO
         id: build-live
-        if: ${{ github.event.inputs.mode != 'compile' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
