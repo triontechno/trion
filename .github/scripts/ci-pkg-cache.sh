@@ -285,8 +285,8 @@ cmd_restore_packages() {
   rm -rf build/repo
   rm -f "$KEY_PUB" "$KEY_SEC" build/ci-state.txt
   find build/build/x86_64 -type f -name repo.tag -delete 2>/dev/null || true
-  find build/recipes \( -path '*/source' -o -path '*/source.tmp' \) -prune -o \
-    -type f -path '*/target/*' \
+  find build/recipes -type f -path '*/target/*' \
+    ! -path '*/source/*' ! -path '*/source.tmp/*' \
     \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name "$STAMP_NAME" \) -delete
 
   cp -a "$stage/build/repo" build/repo

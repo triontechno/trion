@@ -189,7 +189,7 @@ printf 'stamp' >"$RESTORE_SOURCE/build/recipes/cat/pkg/target/x86_64-unknown-red
 printf 'stale' >"$RESTORE_DEST/build/repo/stale.pkgar"
 printf 'stale-stage' >"$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown-redox/stale.pkgar"
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
-  bash -x "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/restore.txt" 2>&1
+  "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/restore.txt" 2>&1
 restore_rc=$?
 if ((restore_rc == 0)); then ok "restore command returns success"; else
   bad "restore command failed (exit $restore_rc)"
