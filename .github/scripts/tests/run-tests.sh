@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Offline tests for the CI helper scripts. No QEMU, no network, no container runtime.
+#   - boot-stage analyser against synthetic serial logs (built from strings that exist
+#     in the kernel, bootstrap and getty sources — NOT captured from a real boot)
+#   - the full boot harness against a fake QEMU, covering pass / panic / hang / early exit
+#   - package-cache stamping and validation on a synthetic recipe tree
+#   - smart-logging behaviour (quiet success, bounded failure output, retries)
+#
+# Usage: .github/scripts/tests/run-tests.sh
+
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS="$(dirname "$HERE")"
+FIX="$HERE/fixtures"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+PASS=0 FAIL=0
+
+ok() { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; }
+expect_rc() { # DESC EXPECTED CMD...
+  local desc="$1" want="$2" rc; shift 2
+  "$@" >"$WORK/out.txt" 2>&1; rc=$?
+  if ((rc == want)); then ok "$desc"; else bad "$desc (exit $rc, wanted $want)"; sed 's/^/       | /' "$WORK/out.txt" | head -n 15; fi
+}
+expect_grep() { # DESC PATTERN FILE
+  if grep -qE -- "$2" "$3"; then ok "$1"; else bad "$1 (no match for: $2)"; sed 's/^/       | /' "$3" | head -n 15; fi
+}
+expect_no_grep() {
+  if grep -qE -- "$2" "$3"; then bad "$1 (unexpected match for: $2)"; else ok "$1"; fi
+}
+
+BOOT="$SCRIPTS/qemu-boot-test.sh"
+
+echo "== boot-stage analyser"
+expect_rc "good boot passes" 0 "$BOOT" --analyze "$FIX/good-boot.log"
+expect_rc "kernel evidence implies firmware (inferred)" 0 "$BOOT" --analyze "$FIX/good-boot-no-firmware-marker.log"
+expect_grep "inferred firmware is labelled as such" 'firmware=inferred' "$WORK/out.txt"
+expect_rc "userspace daemon panic is a warning, not a failure" 0 "$BOOT" --analyze "$FIX/good-with-userspace-warning.log"
+expect_rc "kernel panic is fatal" 11 "$BOOT" --analyze "$FIX/kernel-panic.log"
+expect_rc "init startup failure is fatal" 11 "$BOOT" --analyze "$FIX/init-failure.log"
+expect_rc "UEFI shell (no bootable image) is fatal" 11 "$BOOT" --analyze "$FIX/firmware-no-boot.log"
+expect_rc "REAL OVMF output with no bootable image is fatal" 11 "$BOOT" --analyze "$FIX/real-ovmf-no-bootable-image.log"
+expect_grep "real OVMF fallback to the EFI shell does not count as firmware loading the image" 'firmware=missing' "$WORK/out.txt"
+expect_grep "fatal reason is printable text" 'fatal: .*(EFI Internal Shell|UEFI Interactive Shell)' "$WORK/out.txt"
+expect_no_grep "fatal reason has no raw escape bytes" "$(printf '\033')" "$WORK/out.txt"
+expect_rc "a failed first entry followed by a working entry is not fatal" 0 "$BOOT" --analyze "$FIX/firmware-fallthrough-good.log"
+expect_rc "getty that cannot start login is fatal, not a prompt" 11 "$BOOT" --analyze "$FIX/getty-login-missing.log"
+expect_rc "kernel reached but no operational state is not a pass" 10 "$BOOT" --analyze "$FIX/stalled-after-kernel.log"
+expect_rc "empty console is not a pass" 10 "$BOOT" --analyze "$FIX/empty.log"
+expect_rc "login prompt before the kernel banner is not a pass" 10 "$BOOT" --analyze "$FIX/prompt-before-kernel.log"
+
+echo "== boot harness with a fake QEMU"
+FAKEBIN="$WORK/bin"; mkdir -p "$FAKEBIN" "$WORK/ovmf"
+touch "$WORK/ovmf/OVMF_CODE_4M.fd" "$WORK/ovmf/OVMF_VARS_4M.fd"
+head -c 4096 /dev/zero >"$WORK/image.img"
+cat >"$FAKEBIN/fake-qemu" <<'EOF'
+#!/usr/bin/env bash
+# Minimal stand-in for qemu-system-x86_64: emulate a console, driven by FAKE_SCENARIO.
+serial=""
+for a in "$@"; do case "$a" in file:*) [[ -z "$serial" ]] && serial="${a#file:}" ;; esac; done
+emit() { printf '%b' "$1" >>"$serial"; }
+case "${FAKE_SCENARIO:?}" in
+  pass) emit 'BdsDxe: starting Boot0001 "x"\r\nRedox OS starting...\r\n'; sleep 1
+        emit 'bootstrap: starting initfs scheme\r\n'; sleep 1; emit 'redox login: '; sleep 60 ;;
+  panic) emit 'Redox OS starting...\r\nKERNEL PANIC: boom\r\n'; sleep 60 ;;
+  hang) emit 'Redox OS starting...\r\n'; sleep 60 ;;
+  exit) emit 'Redox OS starting...\r\n'; sleep 1; exit 3 ;;
+  silent) sleep 60 ;;
+esac
+EOF
+chmod +x "$FAKEBIN/fake-qemu"
+run_harness() { # SCENARIO EXTRA_ARGS...
+  local sc="$1"; shift
+  FAKE_SCENARIO="$sc" QEMU_BIN="$FAKEBIN/fake-qemu" OVMF_DIRS="$WORK/ovmf" \
+    "$BOOT" --name "t-$sc" --iso "$WORK/image.img" --outdir "$WORK/out-$sc" "$@"
+}
+expect_rc "harness: complete boot passes and stops QEMU early" 0 run_harness pass --timeout 30
+expect_grep "harness: pass is announced" 'PASS in' "$WORK/out.txt"
+expect_rc "harness: kernel panic detected" 11 run_harness panic --timeout 30
+expect_grep "harness: panic output is quoted" 'KERNEL PANIC' "$WORK/out.txt"
+expect_rc "harness: timeout reports stage missing" 10 run_harness hang --timeout 8
+expect_grep "harness: timeout names the last stage" 'last stage reached: (firmware|kernel)' "$WORK/out.txt"
+expect_rc "harness: early QEMU exit detected" 13 run_harness exit --timeout 30
+expect_rc "harness: silent console declared hung" 14 run_harness silent --timeout 40 --stall 5
+expect_grep "harness: result.json written" '"status":"pass"' "$WORK/out-pass/result.json"
+expect_rc "harness: refuses to run without an image" 12 env QEMU_BIN="$FAKEBIN/fake-qemu" OVMF_DIRS="$WORK/ovmf" "$BOOT" --name x --iso "$WORK/none.img"
+
+echo "== package cache stamping and validation"
+PKG="$SCRIPTS/ci-pkg-cache.sh"
+REPO="$WORK/repo"; mkdir -p "$REPO"
+mk_recipe() { # name source_ident
+  local d="$REPO/build/recipes/cat/$1/target/x86_64-unknown-redox"
+  mkdir -p "$d/stage" "$(dirname "$d")/.."
+  echo "[source]" >"$REPO/build/recipes/cat/$1/recipe.toml"
+  printf 'source_identifier = "%s"\npatch_identifier = "p"\n' "$2" >"$d/source_info.toml"
+  echo pkgar >"$d/stage.pkgar"; echo meta >"$d/stage.toml"; echo files >"$d/stage.files"; echo deps >"$d/auto_deps.toml"
+}
+mkdir -p "$REPO/build/build"; echo key >"$REPO/build/build/id_ed25519.pub.toml"; echo sec >"$REPO/build/build/id_ed25519.toml"
+mk_recipe alpha aaa111; mk_recipe beta bbb222
+export GITHUB_WORKSPACE="$REPO" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 CI_LOG_DIR="$WORK/logs"
+expect_rc "stamp completed packages" 0 "$PKG" stamp
+expect_grep "stamp counts both packages" 'stamped 2' "$WORK/out.txt"
+old=$(( $(date +%s) - 86400 )); touch -d "@$old" "$REPO"/build/recipes/cat/*/target/*/stage.pkgar
+expect_rc "validate keeps unchanged packages" 0 "$PKG" validate
+expect_grep "validate reports 2 reusable" '2 reusable, 0 changed' "$WORK/out.txt"
+newer=$(find "$REPO/build/recipes/cat/alpha/target" -name stage.pkgar -newermt "@$((old + 3600))" | wc -l)
+[[ "$newer" == 1 ]] && ok "reusable package is marked current" || bad "reusable package was not touched"
+# source of beta changes -> must be rebuilt, alpha stays
+printf 'source_identifier = "bbb999"\npatch_identifier = "p"\n' >"$REPO/build/recipes/cat/beta/target/x86_64-unknown-redox/source_info.toml"
+expect_rc "validate drops a package whose source changed" 0 "$PKG" validate
+expect_grep "validate reports the changed package" '1 reusable, 1 changed' "$WORK/out.txt"
+[[ ! -e "$REPO/build/recipes/cat/beta/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "stale outputs removed" || bad "stale outputs remain"
+[[ -e "$REPO/build/recipes/cat/alpha/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "unchanged package kept" || bad "unchanged package removed"
+# recipe.toml change
+echo "# edited" >>"$REPO/build/recipes/cat/alpha/recipe.toml"
+expect_rc "validate drops a package whose recipe changed" 0 "$PKG" validate
+[[ ! -e "$REPO/build/recipes/cat/alpha/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "recipe change forces rebuild" || bad "recipe change ignored"
+# signing key / toolchain change invalidates everything
+mk_recipe gamma ggg; "$PKG" stamp >/dev/null 2>&1
+TOOLCHAIN_FP=tc2 "$PKG" validate >"$WORK/out.txt" 2>&1
+expect_grep "toolchain change invalidates packages" '0 reusable, 1 changed' "$WORK/out.txt"
+mk_recipe delta ddd; "$PKG" stamp >/dev/null 2>&1; echo newkey >"$REPO/build/build/id_ed25519.pub.toml"
+"$PKG" validate >"$WORK/out.txt" 2>&1
+expect_grep "signing key change invalidates packages" '0 reusable, 1 changed' "$WORK/out.txt"
+# unstamped (e.g. restored from an older cache layout) is rebuilt, never trusted
+mk_recipe eps eee
+"$PKG" validate >"$WORK/out.txt" 2>&1
+expect_grep "unstamped package is not trusted" '1 unstamped' "$WORK/out.txt"
+# not yet fetched in this run -> left alone
+rm -f "$REPO/build/recipes/cat/eps/target/x86_64-unknown-redox/source_info.toml"
+mk_recipe zeta zzz; "$PKG" stamp >/dev/null 2>&1; rm "$REPO/build/recipes/cat/zeta/target/x86_64-unknown-redox/source_info.toml"
+"$PKG" validate >"$WORK/out.txt" 2>&1
+expect_grep "recipes not fetched yet are deferred, not deleted" '1 not fetched yet' "$WORK/out.txt"
+[[ -e "$REPO/build/recipes/cat/zeta/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "deferred package kept" || bad "deferred package deleted"
+
+echo "== archive verification"
+mkdir -p "$WORK/arch/build/repo"; echo x >"$WORK/arch/build/repo/a.pkgar"
+if command -v zstd >/dev/null; then
+  (cd "$WORK/arch" && tar -cf - build | zstd -q -o "$WORK/good.tar.zst")
+  expect_rc "valid archive accepted" 0 "$PKG" verify-archive "$WORK/good.tar.zst"
+  head -c 100 "$WORK/good.tar.zst" >"$WORK/trunc.tar.zst"
+  expect_rc "truncated archive rejected" 1 "$PKG" verify-archive "$WORK/trunc.tar.zst"
+  (cd "$WORK/arch" && tar -cf - --transform='s|^build|../escape|' build 2>/dev/null | zstd -q -o "$WORK/evil.tar.zst")
+  expect_rc "archive with parent-relative paths rejected" 1 "$PKG" verify-archive "$WORK/evil.tar.zst"
+else
+  echo "  skip zstd not installed"
+fi
+expect_rc "missing archive rejected" 1 "$PKG" verify-archive "$WORK/none.tar.zst"
+
+echo "== smart logging"
+# shellcheck source=../ci-lib.sh
+(
+  export CI_LOG_DIR="$WORK/lg"; source "$SCRIPTS/ci-lib.sh"
+  noisy_ok() { for i in $(seq 1 500); do echo "   Compiling crate$i v1.0.$i"; echo "INFO downloading $i"; done; echo "warning: unused import foo"; }
+  noisy_fail() { for i in $(seq 1 500); do echo "   Compiling crate$i v1.0.$i"; done; echo "error[E0432]: unresolved import bar"; echo "ld: undefined reference to baz"; return 2; }
+  ci_run "quiet-ok" noisy_ok >"$WORK/ok.txt" 2>&1
+  ci_run "loud-fail" noisy_fail >"$WORK/fail.txt" 2>&1
+  CI_RETRIES=3 CI_RETRY_DELAY=0 ci_run "flaky" bash -c 'f='"$WORK"'/flaky.n; n=$(cat $f 2>/dev/null || echo 0); echo $((n+1)) >$f; [ $n -ge 2 ]' >"$WORK/retry.txt" 2>&1
+)
+expect_no_grep "success output has no Compiling lines" 'Compiling' "$WORK/ok.txt"
+expect_no_grep "success output has no INFO lines" '^INFO' "$WORK/ok.txt"
+expect_grep "success keeps the warning" 'unused import foo' "$WORK/ok.txt"
+[[ "$(wc -l <"$WORK/ok.txt")" -le 4 ]] && ok "success output is under 4 lines" || bad "success output too long: $(wc -l <"$WORK/ok.txt")"
+expect_grep "failure shows the real error" 'unresolved import bar' "$WORK/fail.txt"
+expect_grep "failure shows the linker error" 'undefined reference to baz' "$WORK/fail.txt"
+expect_no_grep "failure excerpt omits Compiling noise" 'Compiling' "$WORK/fail.txt"
+[[ "$(wc -l <"$WORK/fail.txt")" -le 60 ]] && ok "failure excerpt is bounded (<=60 lines)" || bad "failure excerpt too long: $(wc -l <"$WORK/fail.txt")"
+expect_grep "retries are announced and eventually succeed" 'ok \(' "$WORK/retry.txt"
+[[ -s "$WORK/lg/loud-fail.log" ]] && grep -q 'Compiling crate500' "$WORK/lg/loud-fail.log" && ok "full output is still captured to the log file" || bad "full log not captured"
+
+echo
+echo "passed: $PASS  failed: $FAIL"
+((FAIL == 0))

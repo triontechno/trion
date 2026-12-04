@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# UEFI boot validation for Lex images under QEMU.
+#
+# A QEMU process that merely starts proves nothing. This harness boots the image
+# headless under OVMF (UEFI), follows the serial console, and only reports success
+# when every boot stage has been observed in order:
+#
+#   firmware     UEFI firmware (OVMF) found and started the image's bootloader
+#   kernel       the Redox kernel is running      ("Redox OS starting...")
+#   userspace    the first userspace process runs ("bootstrap: ... initfs scheme")
+#   operational  init reached its console target; a login prompt appears on the
+#                serial console served by getty
+#
+# It fails fast and distinctly on kernel panics, firmware boot failures, a QEMU
+# that exits early (reboot/triple fault), a console that stops producing output,
+# and an overall timeout.
+#
+# Usage:
+#   qemu-boot-test.sh --name NAME (--iso FILE | --disk FILE) [options]
+#   qemu-boot-test.sh --analyze SERIAL_LOG          (no QEMU; analyse a captured log)
+#
+# Options:
+#   --attach nvme|cdrom   how an --iso is attached (default nvme, the upstream
+#                         `make qemu live=yes` convention for Redox live images)
+#   --extra-disk FILE     attach an additional blank target disk (installer tests)
+#   --timeout SEC         overall limit            (default 900)
+#   --stall SEC           max seconds without new serial output before the boot is
+#                         declared hung            (default 300)
+#   --memory MB           guest memory             (default 4096)
+#   --outdir DIR          where logs and result.json are written (default ./qemu-out)
+#
+# Exit codes: 0 pass | 10 stage missing at timeout | 11 fatal boot failure detected
+#             12 setup error | 13 QEMU exited before the boot completed | 14 console hung
+
+set -uo pipefail
+
+# ---- boot-stage definitions: the only place that knows what the console looks like ----
+# OVMF logs "BdsDxe: starting BootNNNN ..." for the entry it launches. The built-in EFI
+# shell is what OVMF falls back to when nothing bootable was found, so it is excluded.
+RE_FIRMWARE='BdsDxe: starting Boot[0-9A-Fa-f]{4}|Redox( OS)? [Bb]oot ?loader'
+RE_FIRMWARE_EXCLUDE='EFI Internal Shell'
+RE_KERNEL='Redox OS starting\.\.\.'
+RE_USERSPACE='bootstrap: (starting initfs scheme|namespace scheme start)'
+RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
+# Any of these, at any time, means the boot has failed.
+# "BdsDxe: failed to load" alone is not fatal: firmware tries the next boot entry. Landing
+# in the EFI shell means every entry failed.
+RE_FATAL='KERNEL PANIC|Double fault|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)'
+# Reported as warnings (bounded), never fatal on their own.
+RE_WARN='panicked at|[^[:alnum:]_](error|failed|failure)[^[:alnum:]_]'
+
+NAME="" ISO="" DISK="" EXTRA_DISK="" ATTACH="nvme" TIMEOUT=900 STALL=300 MEMORY=4096
+OUTDIR="./qemu-out" ANALYZE="" QEMU_BIN="${QEMU_BIN:-qemu-system-x86_64}"
+
+die() { echo "::error::qemu-boot-test: $*" >&2; exit 12; }
+
+while (($#)); do
+  case "$1" in
+    --name) NAME="$2"; shift 2 ;;
+    --iso) ISO="$2"; shift 2 ;;
+    --disk) DISK="$2"; shift 2 ;;
+    --attach) ATTACH="$2"; shift 2 ;;
+    --extra-disk) EXTRA_DISK="$2"; shift 2 ;;
+    --timeout) TIMEOUT="$2"; shift 2 ;;
+    --stall) STALL="$2"; shift 2 ;;
+    --memory) MEMORY="$2"; shift 2 ;;
+    --outdir) OUTDIR="$2"; shift 2 ;;
+    --analyze) ANALYZE="$2"; shift 2 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+# ---- analysis (pure function of a serial log) -----------------------------------------
+first_line() { grep -aEn -m1 -- "$2" "$1" 2>/dev/null | cut -d: -f1; }
+
+# first_firmware_line FILE -> line number of the first firmware marker for a real boot entry
+first_firmware_line() {
+  grep -aEn -- "$RE_FIRMWARE" "$1" 2>/dev/null | grep -av -- "$RE_FIRMWARE_EXCLUDE" | head -n1 | cut -d: -f1
+}
+
+# printable_line: strip terminal escapes and control characters from one line of console output
+printable_line() { sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' | tr -cd '\11\40-\176' | sed -E 's/^[[:space:]]+//' | cut -c1-200; }
+
+# Sets: STAGE_FIRMWARE/KERNEL/USERSPACE/OPERATIONAL (direct|inferred|missing), FATAL_LINE,
+#       REACHED (space separated), LAST_STAGE, ALL_OK (0/1)
+analyze_log() {
+  local log="$1" k u o f
+  [[ -f "$log" ]] || : >"$log"
+  k="$(first_line "$log" "$RE_KERNEL")"
+  u="$(first_line "$log" "$RE_USERSPACE")"
+  o="$(first_line "$log" "$RE_OPERATIONAL")"
+  f="$(first_firmware_line "$log")"
+  FATAL_LINE="$(grep -aEn -m1 -- "$RE_FATAL" "$log" 2>/dev/null | cut -d: -f2- | printable_line)"
+
+  STAGE_KERNEL=missing STAGE_USERSPACE=missing STAGE_OPERATIONAL=missing STAGE_FIRMWARE=missing
+  [[ -n "$k" ]] && STAGE_KERNEL=direct
+  # Ordering matters: a prompt or bootstrap message that appears before the kernel
+  # banner would be firmware or boot-loader output, not the booted system.
+  [[ -n "$u" && -n "$k" && "$u" -gt "$k" ]] && STAGE_USERSPACE=direct
+  [[ -n "$o" && "$STAGE_USERSPACE" == direct && "$o" -gt "$u" ]] && STAGE_OPERATIONAL=direct
+  if [[ -n "$f" ]]; then
+    STAGE_FIRMWARE=direct
+  elif [[ "$STAGE_KERNEL" == direct ]]; then
+    # The kernel cannot run unless firmware loaded and started the boot loader.
+    STAGE_FIRMWARE=inferred
+  fi
+
+  REACHED="" LAST_STAGE="none" ALL_OK=0
+  local s
+  for s in FIRMWARE KERNEL USERSPACE OPERATIONAL; do
+    local v="STAGE_$s"
+    if [[ "${!v}" != missing ]]; then REACHED+="${s,,} "; LAST_STAGE="${s,,}"; fi
+  done
+  if [[ "$STAGE_OPERATIONAL" == direct && -z "$FATAL_LINE" ]]; then ALL_OK=1; fi
+}
+
+clean_tail() {
+  # Printable, ANSI-free, width-capped tail of the serial console.
+  tail -c 20000 "$1" 2>/dev/null | tr -d '\000\r' | sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' |
+    tr -cd '\11\12\40-\176' | cut -c1-200 | tail -n "${2:-30}"
+}
+
+print_stage_table() {
+  printf '  firmware=%s kernel=%s userspace=%s operational=%s\n' \
+    "$STAGE_FIRMWARE" "$STAGE_KERNEL" "$STAGE_USERSPACE" "$STAGE_OPERATIONAL"
+}
+
+if [[ -n "$ANALYZE" ]]; then
+  analyze_log "$ANALYZE"
+  print_stage_table
+  if [[ -n "$FATAL_LINE" ]]; then echo "fatal: $FATAL_LINE"; exit 11; fi
+  ((ALL_OK)) && exit 0
+  exit 10
+fi
+
+# ---- setup ----------------------------------------------------------------------------
+[[ -n "$NAME" ]] || die "--name is required"
+if [[ -n "$ISO" && -n "$DISK" ]] || [[ -z "$ISO" && -z "$DISK" ]]; then die "pass exactly one of --iso or --disk"; fi
+IMAGE="${ISO:-$DISK}"
+[[ -s "$IMAGE" ]] || die "image missing or empty: $IMAGE"
+command -v "$QEMU_BIN" >/dev/null || die "$QEMU_BIN not found"
+mkdir -p "$OUTDIR"
+SERIAL="$OUTDIR/serial.log" DEBUGCON="$OUTDIR/debugcon.log" QEMU_LOG="$OUTDIR/qemu-stderr.log"
+: >"$SERIAL"; : >"$DEBUGCON"
+
+# shellcheck disable=SC2086 # OVMF_DIRS is a space-separated list of directories
+find_fw() { find ${OVMF_DIRS:-/usr/share/OVMF /usr/share/ovmf /usr/share/qemu} -type f -name "$1" -print -quit 2>/dev/null || true; }
+FW=()
+CODE="$(find_fw OVMF_CODE_4M.fd)"; VARS="$(find_fw OVMF_VARS_4M.fd)"
+if [[ -n "$CODE" && -n "$VARS" ]]; then
+  cp "$VARS" "$OUTDIR/OVMF_VARS.fd"
+  FW=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$CODE" -drive "if=pflash,format=raw,unit=1,file=$OUTDIR/OVMF_VARS.fd")
+  FW_DESC="pflash $(basename "$CODE")"
+else
+  CODE="$(find_fw OVMF_CODE.fd)"; VARS="$(find_fw OVMF_VARS.fd)"
+  if [[ -n "$CODE" && -n "$VARS" ]]; then
+    cp "$VARS" "$OUTDIR/OVMF_VARS.fd"
+    FW=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$CODE" -drive "if=pflash,format=raw,unit=1,file=$OUTDIR/OVMF_VARS.fd")
+    FW_DESC="pflash $(basename "$CODE")"
+  else
+    CODE="$(find_fw OVMF.fd)"
+    [[ -n "$CODE" ]] || die "no OVMF UEFI firmware found (is the ovmf package installed?)"
+    FW=(-bios "$CODE")
+    FW_DESC="bios $(basename "$CODE")"
+  fi
+fi
+
+ACCEL="tcg" CPU="core2duo"
+if [[ -r /dev/kvm && -w /dev/kvm ]]; then ACCEL="kvm"; CPU="host"; fi
+
+DRIVES=()
+if [[ -n "$ISO" && "$ATTACH" == cdrom ]]; then
+  DRIVES+=(-cdrom "$ISO" -boot order=d)
+else
+  DRIVES+=(-drive "file=$IMAGE,format=raw,if=none,id=boot0" -device "nvme,drive=boot0,serial=LEXBOOT,bootindex=0")
+fi
+if [[ -n "$EXTRA_DISK" ]]; then
+  [[ -f "$EXTRA_DISK" ]] || die "extra disk missing: $EXTRA_DISK"
+  DRIVES+=(-drive "file=$EXTRA_DISK,format=raw,if=none,id=target0" -device "nvme,drive=target0,serial=LEXTARGET")
+fi
+
+CMD=("$QEMU_BIN" -machine q35 -accel "$ACCEL" -cpu "$CPU" -smp 2 -m "$MEMORY"
+  "${FW[@]}" "${DRIVES[@]}"
+  -display none -monitor none -no-reboot
+  -serial "file:$SERIAL" -debugcon "file:$DEBUGCON" -global isa-debugcon.iobase=0x402)
+
+# observe: analyse the serial console, then fold in OVMF's debug console. QEMU's file
+# chardevs do not append, so both logs are only ever read here, never truncated.
+observe() {
+  analyze_log "$SERIAL"
+  if [[ "$STAGE_FIRMWARE" == missing && -n "$(first_firmware_line "$DEBUGCON")" ]]; then
+    STAGE_FIRMWARE=direct
+  fi
+  if [[ -z "$FATAL_LINE" ]]; then
+    FATAL_LINE="$(grep -aEn -m1 -- "$RE_FATAL" "$DEBUGCON" 2>/dev/null | cut -d: -f2- | printable_line)"
+  fi
+}
+
+# ---- run and observe ------------------------------------------------------------------
+echo "::notice::$NAME: booting ($ACCEL, ${MEMORY}MB, $FW_DESC, timeout ${TIMEOUT}s)"
+"${CMD[@]}" >"$QEMU_LOG" 2>&1 &
+QPID=$!
+cleanup() { kill "$QPID" 2>/dev/null; sleep 1; kill -9 "$QPID" 2>/dev/null; wait "$QPID" 2>/dev/null; }
+trap cleanup EXIT
+
+START=$SECONDS LAST_SIZE=-1 LAST_GROWTH=$SECONDS STATUS="timeout" RC=10 REASON=""
+while ((SECONDS - START < TIMEOUT)); do
+  sleep 3
+  observe
+  if [[ -n "$FATAL_LINE" ]]; then STATUS="fatal"; RC=11; REASON="$FATAL_LINE"; break; fi
+  if ((ALL_OK)); then STATUS="pass"; RC=0; break; fi
+  if ! kill -0 "$QPID" 2>/dev/null; then
+    wait "$QPID"; QEXIT=$?
+    observe
+    if ((ALL_OK)); then STATUS="pass"; RC=0; else STATUS="qemu-exited"; RC=13; REASON="QEMU exited with status $QEXIT before reaching the operational stage"; fi
+    break
+  fi
+  SIZE="$(stat -c %s "$SERIAL" 2>/dev/null || echo 0)"
+  if [[ "$SIZE" != "$LAST_SIZE" ]]; then LAST_SIZE="$SIZE"; LAST_GROWTH=$SECONDS; fi
+  if ((SECONDS - LAST_GROWTH > STALL)); then STATUS="hung"; RC=14; REASON="no serial output for ${STALL}s after stage '$LAST_STAGE'"; break; fi
+done
+ELAPSED=$((SECONDS - START))
+observe
+[[ "$STATUS" == timeout ]] && REASON="timed out after ${TIMEOUT}s; last stage reached: $LAST_STAGE"
+
+# ---- report ---------------------------------------------------------------------------
+cat >"$OUTDIR/result.json" <<EOF
+{"name":"$NAME","status":"$STATUS","exit":$RC,"elapsed_s":$ELAPSED,"accel":"$ACCEL","firmware":"$STAGE_FIRMWARE","kernel":"$STAGE_KERNEL","userspace":"$STAGE_USERSPACE","operational":"$STAGE_OPERATIONAL"}
+EOF
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  [[ -s "$GITHUB_STEP_SUMMARY" ]] || printf '| Boot test | Result | Firmware | Kernel | Userspace | Operational | Time |\n|---|---|---|---|---|---|---|\n' >>"$GITHUB_STEP_SUMMARY"
+  printf '| %s | %s | %s | %s | %s | %s | %ss |\n' "$NAME" "$STATUS" "$STAGE_FIRMWARE" "$STAGE_KERNEL" "$STAGE_USERSPACE" "$STAGE_OPERATIONAL" "$ELAPSED" >>"$GITHUB_STEP_SUMMARY"
+fi
+
+# Bounded list of warnings seen during a boot that otherwise worked.
+warn_count="$(tr -d '\000' <"$SERIAL" | grep -aEic -- "$RE_WARN" || true)"
+if ((RC == 0)); then
+  echo "::notice::$NAME: PASS in ${ELAPSED}s (firmware=$STAGE_FIRMWARE kernel=$STAGE_KERNEL userspace=$STAGE_USERSPACE operational=$STAGE_OPERATIONAL)"
+  if ((warn_count > 0)); then
+    echo "::warning::$NAME: $warn_count console line(s) mention errors or failures; first 6:"
+    tr -d '\000\r' <"$SERIAL" | sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -aEi -- "$RE_WARN" | awk '!s[$0]++' | cut -c1-200 | head -n 6
+  fi
+  exit 0
+fi
+
+echo "::error::$NAME: FAIL ($STATUS) after ${ELAPSED}s: $REASON"
+echo "::group::$NAME stages and last console output (bounded)"
+print_stage_table
+echo "--- last 30 console lines ---"
+clean_tail "$SERIAL" 30
+if [[ -s "$QEMU_LOG" ]]; then echo "--- qemu stderr ---"; tail -n 10 "$QEMU_LOG"; fi
+echo "::endgroup::"
+exit "$RC"
