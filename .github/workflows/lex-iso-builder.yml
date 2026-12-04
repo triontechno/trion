@@ -267,6 +267,21 @@ jobs:
           .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
           rm -rf reuse-packages
 
+      # Make would otherwise see the checked-out filesystem config as newer than the
+      # archived repo.tag and invoke `cook` as a dependency of `make live`. Touch both
+      # verified tags after restore so ISO/disk targets consume the frozen repo as-is.
+      - name: Freeze restored package set
+        if: ${{ steps.reuse.outputs.mode == 'iso' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for config in desktop installer; do
+            tag="build/build/x86_64/$config/repo.tag"
+            test -s "$tag" || { echo "::error::Missing restored $config repository tag"; exit 1; }
+            touch "$tag"
+          done
+          echo "::notice::Using frozen compiled packages; recipe compilation is disabled"
+
       - name: Compile all recipes
         id: compile
         if: ${{ steps.reuse.outputs.mode != 'iso' }}
