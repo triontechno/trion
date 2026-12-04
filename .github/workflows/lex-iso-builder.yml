@@ -71,6 +71,8 @@ concurrency:
 jobs:
   build-isos:
     name: Compile recipes and build Lex images
+    outputs:
+      mode: ${{ steps.reuse.outputs.mode }}
     # Adding an unrelated label must not start a multi-hour build.
     if: ${{ github.event.action != 'labeled' || startsWith(github.event.label.name, 'reuse-run-') }}
     runs-on: ubuntu-24.04
@@ -237,7 +239,7 @@ jobs:
         if: ${{ steps.reuse.outputs.run_id != '' }}
         shell: bash
         env:
-          MODE: ${{ steps.reuse.outputs.mode }}
+          MODE: ${{ needs.build-isos.outputs.mode }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
