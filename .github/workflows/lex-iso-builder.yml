@@ -50,9 +50,9 @@ on:
           - iso
           - both
           - compile
-        default: iso
+        default: both
       reuse_run_id:
-        description: "Optional. Run ID of an earlier run whose compiled-package and toolchain artifacts are restored before building (use with mode=iso to skip recompiling)"
+        description: "For mode=iso, provide a newer successful run with a complete package artifact (state manifest + public verification key). Run 47280205103 is a legacy bootstrap and is not a valid package seed."
         type: string
         default: ""
 
@@ -142,13 +142,17 @@ jobs:
           if [[ ! "$id" =~ ^[0-9]+$ ]]; then
             echo "::error::reuse run id must be numeric"; exit 1
           fi
-          mode="${INPUT_MODE:-iso}"
-          # PR runs default to a complete build: compile a repository signed by the
-          # restored local key, then assemble and validate both images. Maintainers can
-          # explicitly dispatch mode=iso when they have a current, provenance-checked cache.
+          mode="${INPUT_MODE:-both}"
+          # The known-green run 47280205103 built both ISOs successfully from source,
+          # but its legacy package archive omitted the verification key and state manifest.
+          # Default to a fresh signed build; never consume that incomplete archive as packages.
+          if [[ "$mode" == "iso" && ( -z "${INPUT_RUN_ID:-}" || "$id" == "$DEFAULT_RUN_ID" ) ]]; then
+            echo "::error::mode=iso requires reuse_run_id from a newer successful run with a package manifest and public key"
+            exit 1
+          fi
           echo "run_id=$id" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "::notice::Reusing compiled state from run $id ($source); mode=$mode"
+          echo "::notice::Toolchain seed: run $id ($source); build mode=$mode"
 
       - name: Install host build dependencies
         shell: bash
@@ -249,7 +253,7 @@ jobs:
             lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
-        if: ${{ steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-compiled-packages
@@ -257,31 +261,9 @@ jobs:
           github-token: ${{ github.token }}
           path: reuse-packages
 
-      # The historical successful run did not include the keypair in its tar.zst package
-      # artifact. It saved the signing keys in this separate Actions cache instead.
-      # Restore that exact legacy cache only for the pinned legacy seed run.
-      - name: Restore legacy package signing-key cache
-        if: ${{ steps.reuse.outputs.run_id == '47280205103' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build/build/podman
-            build/build/id_ed25519.toml
-            build/build/id_ed25519.pub.toml
-            build/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          # Exact cache keys saved by successful run 47280205103. The broad prefix
-          # remains as a fallback for any newer cache generation.
-          key: lex-deps-Linux-6e9b79caf46fd96c76bba54a03b638030665f05743aa57ebe0d5d160b9f3a879-47280205103-1-installer
-          restore-keys: |
-            lex-deps-Linux-6e9b79caf46fd96c76bba54a03b638030665f05743aa57ebe0d5d160b9f3a879-47280205103-1-compile
-            lex-deps-Linux-6e9b79caf46fd96c76bba54a03b638030665f05743aa57ebe0d5d160b9f3a879-
-            lex-deps-Linux-
-
       - name: Restore existing compiled packages
         id: restore-packages
-        if: ${{ steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -348,8 +330,9 @@ jobs:
         shell: bash
         run: .github/scripts/ci-pkg-cache.sh prefix-complete >/dev/null
 
-      # Zip-based artifacts drop permissions and symlinks, so the compiled state is packed as
-      # tar.zst. It carries the signing key and a state manifest next to the packages.
+      # Zip-based artifacts drop permissions and symlinks, so compiled state is packed as
+      # tar.zst. Publish the public verification key and state manifest with the packages;
+      # keep the private signing key only in the restricted Actions cache, never in artifacts.
       - name: Package compiled packages and toolchain
         id: package-compiled
         if: ${{ steps.compile.outcome == 'success' }}
@@ -360,7 +343,7 @@ jobs:
           mkdir -p compiled-out
           LIST="$(mktemp)"
           {
-            printf '%s\0' build/repo build/ci-state.txt build/build/id_ed25519.toml build/build/id_ed25519.pub.toml
+            printf '%s\0' build/repo build/ci-state.txt build/build/id_ed25519.pub.toml
             find build/build/x86_64 -type f -name repo.tag -print0
             find build/recipes \( -path '*/source' -o -path '*/source.tmp' \) -prune -o -type f \
               \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name 'ci-inputs.sha256' \) \
@@ -400,7 +383,7 @@ jobs:
       # Save a restored seed into the Actions cache when this runner did not already have it.
       # This makes subsequent runs local cache restores instead of repeated artifact downloads.
       - name: Save package cache
-        if: ${{ always() && ((steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '')) || (steps.restore-packages.outputs.restored == 'true' && steps.cache-pkgs.outputs.cache-matched-key == '')) }}
+        if: ${{ always() && steps.reuse.outputs.mode != 'iso' && steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '') }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -440,12 +423,14 @@ jobs:
           key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
       - name: Verify compiled state
-        if: ${{ steps.reuse.outputs.mode == 'iso' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        env:
+          REQUIRE_SIGNING_PRIVATE_KEY: ${{ steps.reuse.outputs.mode == 'both' && '1' || '0' }}
         shell: bash
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
-          ALLOW_STALE_CACHE=1 .github/scripts/ci-pkg-cache.sh check-state
+          .github/scripts/ci-pkg-cache.sh check-state
 
       - name: Verify all compiled package signatures
         if: ${{ steps.reuse.outputs.mode != 'compile' }}
@@ -668,7 +653,7 @@ jobs:
                 '| --- | --- | --- |',
                 ...rows,
                 '',
-                'To seed a later run of this pull request with these compiled packages, add the label `reuse-run-' + runId + '` to the PR. To assemble ISOs from them without recompiling, run the **Lex Live and Installer ISO** workflow manually with `mode=iso` and `reuse_run_id=' + runId + '`.',
+                'To assemble ISOs from this run’s compiled packages without recompiling, run the **Lex Live and Installer ISO** workflow manually with `mode=iso` and `reuse_run_id=' + runId + '`. That artifact includes its state manifest and public verification key; the private signing key is kept out of the artifact.',
                 ''
               );
             } else {
