@@ -263,9 +263,9 @@ expect_grep "retries are announced and eventually succeed" 'ok \(' "$WORK/retry.
   export CI_LOG_DIR="$WORK/progress-lg" CI_HEARTBEAT_SECONDS=1
   source "$SCRIPTS/ci-lib.sh"
   slow_recipes() {
-    printf 'cook alpha - successful\\n'
+    echo 'cook alpha - successful'
     sleep 2.5
-    printf 'cook beta - successful\\n'
+    echo 'cook beta - successful'
     sleep 2.5
   }
   CI_PROGRESS_TOTAL=2 ci_run "progress-test" slow_recipes >"$WORK/progress.txt" 2>&1
