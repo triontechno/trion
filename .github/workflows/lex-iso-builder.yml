@@ -8,6 +8,9 @@ name: Lex Live and Installer ISO
 on:
   pull_request:
     branches: [main]
+    # "labeled" lets a maintainer add a reuse-run-<run id> label to seed a run with the
+    # compiled state of an earlier run (see the "Select earlier run to reuse" step).
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "build/config/**"
       - "build/recipes/**"
@@ -68,6 +71,8 @@ concurrency:
 jobs:
   build-isos:
     name: Compile recipes and build Lex images
+    # Adding an unrelated label must not start a multi-hour build.
+    if: ${{ github.event.action != 'labeled' || startsWith(github.event.label.name, 'reuse-run-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -109,6 +114,28 @@ jobs:
             echo "COOKBOOK_WEB=true"
             echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
           } >> "$GITHUB_ENV"
+
+      # Which earlier run to reuse: the manual input, or on pull requests a label named
+      # reuse-run-<run id> (it stays on the PR, so later pushes keep reusing it).
+      - name: Select earlier run to reuse
+        id: reuse
+        shell: bash
+        env:
+          INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          id="${INPUT_RUN_ID:-}"
+          source="workflow input"
+          if [[ -z "$id" ]]; then
+            id="$(jq -r '(if type == "array" then . else [] end) | map(select(test("^reuse-run-[0-9]+$")) | sub("^reuse-run-"; "")) | first // ""' <<<"${PR_LABELS:-null}")"
+            source="PR label"
+          fi
+          if [[ -n "$id" && ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::reuse run id must be numeric"; exit 1
+          fi
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+          if [[ -n "$id" ]]; then echo "::notice::Reusing compiled state from run $id ($source)"; fi
 
       - name: Install host build dependencies
         shell: bash
@@ -177,26 +204,28 @@ jobs:
             lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
-        if: ${{ github.event.inputs.reuse_run_id != '' }}
+        if: ${{ steps.reuse.outputs.run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-compiled-packages
-          run-id: ${{ github.event.inputs.reuse_run_id }}
+          run-id: ${{ steps.reuse.outputs.run_id }}
           github-token: ${{ github.token }}
           path: reuse-packages
 
       - name: Restore toolchain prefix from an earlier run
-        if: ${{ github.event.inputs.reuse_run_id != '' }}
+        if: ${{ steps.reuse.outputs.run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-toolchain-prefix
-          run-id: ${{ github.event.inputs.reuse_run_id }}
+          run-id: ${{ steps.reuse.outputs.run_id }}
           github-token: ${{ github.token }}
           path: reuse-prefix
 
       - name: Verify and unpack artifacts from the earlier run
-        if: ${{ github.event.inputs.reuse_run_id != '' }}
+        if: ${{ steps.reuse.outputs.run_id != '' }}
         shell: bash
+        env:
+          MODE: ${{ github.event.inputs.mode }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
@@ -207,9 +236,12 @@ jobs:
           ci_run "unpack reused toolchain" tar -I zstdmt -xpf reuse-prefix/lex-toolchain-prefix.tar.zst
           rm -rf reuse-packages reuse-prefix
           .github/scripts/ci-pkg-cache.sh check-state
-          # The archive is an explicit request to reuse compiled output as-is, so its
-          # repo tags are marked current (otherwise make would recompile everything).
-          find build/build -type f -name repo.tag -exec touch {} +
+          # mode=iso is an explicit request to assemble images from the archive as-is, so its
+          # repo tags are marked current. In every other mode the archive only seeds the
+          # package state: fetch + per-package validation + an incremental cook still run.
+          if [[ "${MODE:-both}" == iso ]]; then
+            find build/build -type f -name repo.tag -exec touch {} +
+          fi
 
       - name: Compile all recipes
         id: compile
@@ -489,9 +521,13 @@ jobs:
           BUILD_RESULT: ${{ needs.build-isos.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
           MODE: ${{ github.event.inputs.mode }}
+          EVENT_ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
           echo "build=$BUILD_RESULT validate=$VALIDATE_RESULT mode=${MODE:-both}"
+          if [[ "$BUILD_RESULT" == skipped && "$EVENT_ACTION" == labeled ]]; then
+            echo "::notice::Label is not a reuse-run-<id> label; nothing to build"; exit 0
+          fi
           if [[ "$BUILD_RESULT" != success ]]; then
             echo "::error::Build did not succeed ($BUILD_RESULT)"; exit 1
           fi
@@ -506,7 +542,7 @@ jobs:
   report:
     name: Link artifacts on the pull request
     needs: [build-isos, validate, result]
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    if: ${{ always() && github.event_name == 'pull_request' && needs.build-isos.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -562,7 +598,7 @@ jobs:
                 '| --- | --- | --- |',
                 ...rows,
                 '',
-                'To rebuild the ISOs from these compiled packages without recompiling, run the **Lex Live and Installer ISO** workflow manually with `mode=iso` and `reuse_run_id=' + runId + '`.',
+                'To seed a later run of this pull request with these compiled packages, add the label `reuse-run-' + runId + '` to the PR. To assemble ISOs from them without recompiling, run the **Lex Live and Installer ISO** workflow manually with `mode=iso` and `reuse_run_id=' + runId + '`.',
                 ''
               );
             } else {
