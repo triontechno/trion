@@ -239,7 +239,7 @@ jobs:
         if: ${{ steps.reuse.outputs.run_id != '' }}
         shell: bash
         env:
-          MODE: ${{ needs.build-isos.outputs.mode }}
+          MODE: ${{ steps.reuse.outputs.mode }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
@@ -514,7 +514,7 @@ jobs:
   validate:
     name: UEFI validation
     needs: build-isos
-    if: ${{ steps.reuse.outputs.mode != 'compile' }}
+    if: ${{ needs.build-isos.outputs.mode != 'compile' }}
     permissions:
       actions: read
       contents: read
@@ -534,7 +534,7 @@ jobs:
         env:
           BUILD_RESULT: ${{ needs.build-isos.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
-          MODE: ${{ steps.reuse.outputs.mode }}
+          MODE: ${{ needs.build-isos.outputs.mode }}
           EVENT_ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
