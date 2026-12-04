@@ -43,14 +43,14 @@ _ci_recipe_progress() {
       if (!seen[name]++) count++
       last = name
     }
-    END { printf "%d\\t%s\\n", count, last }
+    END { print count "|" last }
   '
 }
 
 _ci_run_with_heartbeat() {
   local label="$1" log="$2"; shift 2
   local interval="${CI_HEARTBEAT_SECONDS:-60}" pid start=$SECONDS last=$SECONDS
-  local now elapsed bytes modified age progress_count last_recipe detail total
+  local now elapsed bytes modified age progress_count last_recipe detail total rc
   [[ "$interval" =~ ^[1-9][0-9]*$ ]] || interval=60
 
   "$@" >>"$log" 2>&1 &
@@ -66,9 +66,36 @@ _ci_run_with_heartbeat() {
       age=$(( $(date +%s) - modified ))
       detail="captured output: ${bytes} bytes; last output: ${age}s ago"
       if [[ "${CI_PROGRESS_TOTAL:-}" =~ ^[0-9]+$ ]]; then
-        IFS=
+        IFS='|' read -r progress_count last_recipe < <(_ci_recipe_progress "$log")
+        total="$CI_PROGRESS_TOTAL"
+        if ((total > 0)); then
+          detail="recipes ${progress_count}/${total} complete; ${detail}"
+        else
+          detail="recipes completed: ${progress_count}; ${detail}"
+        fi
+        [[ -z "$last_recipe" ]] || detail+="; last completed: ${last_recipe}"
+      fi
+      echo "::notice::${label}: running (${elapsed}s); ${detail}"
+      last=$now
+    fi
+  done
+  if wait "$pid"; then return 0; else rc=$?; return "$rc"; fi
+}
+
+# ci_run LABEL CMD... — run CMD quietly with periodic heartbeats. Honours
+# CI_RETRIES (default 1), CI_RETRY_DELAY (doubled after failure), and
+# CI_HEARTBEAT_SECONDS (default 60). Set CI_PROGRESS_TOTAL for recipe-count reporting.
+ci_run() {
+  local label="$1"; shift
+  local safe="${label//[^A-Za-z0-9._-]/_}"
+  local log="$CI_LOG_DIR/$safe.log"
+  local attempts="${CI_RETRIES:-1}" delay="${CI_RETRY_DELAY:-15}"
+  local attempt rc=0 start=$SECONDS
+  : >"$log"
+  for ((attempt = 1; attempt <= attempts; attempt++)); do
+    if _ci_run_with_heartbeat "$label" "$log" "$@"; then rc=0; break; else rc=$?; fi
     if ((attempt < attempts)); then
-      echo "::warning::$label: attempt $attempt/$attempts failed (exit $rc); retrying in ${delay}s"
+      echo "::warning::${label}: attempt ${attempt}/${attempts} failed (exit ${rc}); retrying in ${delay}s"
       printf '\n--- retry %d after exit %d ---\n' "$attempt" "$rc" >>"$log"
       sleep "$delay"
       delay=$((delay * 2))
@@ -79,15 +106,15 @@ _ci_run_with_heartbeat() {
     local warn_total
     warn_total="$(ci_problem_lines "$log" | wc -l | tr -d ' ')"
     if ((warn_total > 0)); then
-      echo "::warning::$label: ok in ${dur}s with $warn_total warning line(s); first $CI_MAX_WARN_LINES:"
+      echo "::warning::${label}: ok in ${dur}s with ${warn_total} warning line(s); first $CI_MAX_WARN_LINES:"
       ci_problem_lines "$log" | head -n "$CI_MAX_WARN_LINES"
     else
-      echo "::notice::$label: ok (${dur}s)"
+      echo "::notice::${label}: ok (${dur}s)"
     fi
     return 0
   fi
-  echo "::error::$label failed (exit $rc, ${dur}s, $attempts attempt(s) max)"
-  echo "::group::Diagnostics for $label (bounded; full log in the ci-logs artifact)"
+  echo "::error::${label} failed (exit ${rc}, ${dur}s, ${attempts} attempt(s) max)"
+  echo "::group::Diagnostics for ${label} (bounded; full log in the ci-logs artifact)"
   echo "--- problem lines (last $CI_MAX_DIAG_LINES) ---"
   ci_problem_lines "$log" | tail -n "$CI_MAX_DIAG_LINES"
   echo "--- last $CI_MAX_TAIL_LINES non-progress lines ---"
