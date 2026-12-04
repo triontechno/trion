@@ -259,6 +259,20 @@ expect_no_grep "failure excerpt omits Compiling noise" 'Compiling' "$WORK/fail.t
 [[ "$(wc -l <"$WORK/fail.txt")" -le 60 ]] && ok "failure excerpt is bounded (<=60 lines)" || bad "failure excerpt too long: $(wc -l <"$WORK/fail.txt")"
 expect_grep "retries are announced and eventually succeed" 'ok \(' "$WORK/retry.txt"
 [[ -s "$WORK/lg/loud-fail.log" ]] && grep -q 'Compiling crate500' "$WORK/lg/loud-fail.log" && ok "full output is still captured to the log file" || bad "full log not captured"
+(
+  export CI_LOG_DIR="$WORK/progress-lg" CI_HEARTBEAT_SECONDS=1
+  source "$SCRIPTS/ci-lib.sh"
+  slow_recipes() {
+    printf 'cook alpha - successful\\n'
+    sleep 2.5
+    printf 'cook beta - successful\\n'
+    sleep 2.5
+  }
+  CI_PROGRESS_TOTAL=2 ci_run "progress-test" slow_recipes >"$WORK/progress.txt" 2>&1
+)
+expect_grep "heartbeat reports completed recipe count" 'recipes 1/2 complete' "$WORK/progress.txt"
+expect_grep "heartbeat advances when another recipe completes" 'recipes 2/2 complete' "$WORK/progress.txt"
+expect_grep "heartbeat names the last completed recipe" 'last completed: alpha' "$WORK/progress.txt"
 
 echo
 echo "passed: $PASS  failed: $FAIL"
