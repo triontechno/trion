@@ -144,9 +144,9 @@ jobs:
             echo "::error::reuse run id must be numeric"; exit 1
           fi
           mode="${INPUT_MODE:-both}"
-          # PR runs have no mode input. Reuse the known-good compiled state directly,
-          # then rebuild and validate the ISOs without running recipe compilation again.
-          if [[ "$EVENT_NAME" == pull_request && -z "${INPUT_MODE:-}" ]]; then mode=iso; fi
+          # PR runs default to a complete build: compile a repository signed by the
+          # restored local key, then assemble and validate both images. Maintainers can
+          # explicitly dispatch mode=iso when they have a current, provenance-checked cache.
           echo "run_id=$id" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "::notice::Reusing compiled state from run $id ($source); mode=$mode"
@@ -269,11 +269,15 @@ jobs:
             ci_note "adopted pinned legacy cache metadata from run 47280205103"
           fi
           .github/scripts/ci-pkg-cache.sh check-state
-          # mode=iso is an explicit request to assemble images from the archive as-is, so its
-          # repo tags are marked current. In every other mode the archive only seeds the
-          # package state: fetch + per-package validation + an incremental cook still run.
+          # An ISO-only run intentionally consumes the exact archived repository. A
+          # compile+ISO run must never mix old repository packages with packages rebuilt
+          # under the restored signing key: discard the published repo and regenerate it.
           if [[ "${MODE:-both}" == iso ]]; then
             find build/build -type f -name repo.tag -exec touch {} +
+          else
+            rm -rf build/repo
+            find build/build -type f -name repo.tag -delete
+            ci_note "discarded archived package repository; next stage rebuilds it with the restored signing key"
           fi
 
       - name: Compile all recipes
