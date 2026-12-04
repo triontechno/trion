@@ -55,6 +55,21 @@ key_fingerprint() {
   if [[ -f "$KEY_PUB" ]]; then sha256sum "$KEY_PUB" | cut -d' ' -f1; else echo "no-key"; fi
 }
 
+# Cook records the constant identity "local_source" for recipes built from this repository's
+# own src/ tree, so edits there are invisible to source_identifier. Recipes that reference
+# src/ therefore also depend on a content hash of the whole tree (computed once per run).
+LOCAL_SRC_HASH=""
+local_src_hash() {
+  if [[ -z "$LOCAL_SRC_HASH" ]]; then
+    if [[ -d src ]]; then
+      LOCAL_SRC_HASH="$(find src -type f -not -path '*/.git/*' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)"
+    else
+      LOCAL_SRC_HASH="no-src"
+    fi
+  fi
+  printf '%s' "$LOCAL_SRC_HASH"
+}
+
 # inputs_hash ARCH_DIR -> sha256 over everything that determines the package.
 inputs_hash() {
   local a="$1" recipe_dir
@@ -62,6 +77,7 @@ inputs_hash() {
   {
     if [[ -f "$recipe_dir/recipe.toml" ]]; then sha256sum "$recipe_dir/recipe.toml" | cut -d' ' -f1; else echo "no-recipe"; fi
     grep -hE '^(source_identifier|patch_identifier)[[:space:]]*=' "$a/source_info.toml" 2>/dev/null || echo "no-source-info"
+    if grep -qE '(^|[^[:alnum:]_.-])src/' "$recipe_dir/recipe.toml" 2>/dev/null; then echo "local-src=$(local_src_hash)"; fi
     key_fingerprint
     echo "toolchain=${TOOLCHAIN_FP:-unset}"
     echo "tools=${TOOLS_FP:-unset}"

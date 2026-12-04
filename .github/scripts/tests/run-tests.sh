@@ -123,6 +123,16 @@ expect_grep "toolchain change invalidates packages" '0 reusable, 1 changed' "$WO
 mk_recipe delta ddd; "$PKG" stamp >/dev/null 2>&1; echo newkey >"$REPO/build/build/id_ed25519.pub.toml"
 "$PKG" validate >"$WORK/out.txt" 2>&1
 expect_grep "signing key change invalidates packages" '0 reusable, 1 changed' "$WORK/out.txt"
+# recipes built from the repo's own src/ tree: cook records a constant "local_source" identity
+mkdir -p "$REPO/src/base"; echo v1 >"$REPO/src/base/lib.rs"
+mk_recipe localpkg local_source; printf '[source]\npath = "src/base"\n' >"$REPO/build/recipes/cat/localpkg/recipe.toml"
+"$PKG" stamp >/dev/null 2>&1
+"$PKG" validate >"$WORK/out.txt" 2>&1
+expect_grep "src-based package reusable while src is unchanged" '1 reusable' "$WORK/out.txt"
+[[ -e "$REPO/build/recipes/cat/localpkg/target/x86_64-unknown-redox/stage.pkgar" ]] && ok "unchanged src keeps package" || bad "src-based package wrongly dropped"
+echo v2 >"$REPO/src/base/lib.rs"
+"$PKG" validate >"$WORK/out.txt" 2>&1
+expect_grep "edit under src/ invalidates src-based package" '0 reusable, 1 changed' "$WORK/out.txt"
 # unstamped (e.g. restored from an older cache layout) is rebuilt, never trusted
 mk_recipe eps eee
 "$PKG" validate >"$WORK/out.txt" 2>&1

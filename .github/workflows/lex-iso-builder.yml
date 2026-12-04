@@ -1,28 +1,43 @@
 name: Lex Live and Installer ISO
 
+# Canonical ISO pipeline: compile -> assemble Live ISO, Installer ISO and an
+# installed-system disk image -> UEFI boot validation (iso-qemu-validation.yml, called
+# below) -> single result gate. iso-qemu-validation.yml has no build or push/PR triggers of
+# its own, so nothing is built twice.
+
 on:
   pull_request:
     branches: [main]
     paths:
-      - "build/config/installer.toml"
-      - "build/config/desktop.toml"
-      - "build/config/desktop-minimal.toml"
+      - "build/config/**"
       - "build/recipes/**"
       - "build/mk/**"
       - "build/podman/**"
+      - "build/code/**"
       - "build/Makefile"
+      - "build/Cargo.toml"
+      - "build/Cargo.lock"
+      - "build/rust-toolchain.toml"
+      - "src/**"
+      - ".github/scripts/**"
       - ".github/workflows/lex-iso-builder.yml"
+      - ".github/workflows/iso-qemu-validation.yml"
   push:
     branches: [main]
     paths:
-      - "build/config/installer.toml"
-      - "build/config/desktop.toml"
-      - "build/config/desktop-minimal.toml"
+      - "build/config/**"
       - "build/recipes/**"
       - "build/mk/**"
       - "build/podman/**"
+      - "build/code/**"
       - "build/Makefile"
+      - "build/Cargo.toml"
+      - "build/Cargo.lock"
+      - "build/rust-toolchain.toml"
+      - "src/**"
+      - ".github/scripts/**"
       - ".github/workflows/lex-iso-builder.yml"
+      - ".github/workflows/iso-qemu-validation.yml"
 
   workflow_dispatch:
     inputs:
@@ -52,44 +67,56 @@ concurrency:
 
 jobs:
   build-isos:
-    name: Compile recipes and build Lex ISOs
+    name: Compile recipes and build Lex images
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    env:
-      PODMAN_OPTIONS: "--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Compute cache fingerprints
-        id: cache-fingerprint
+      # Three independent fingerprints, so a change only invalidates what it affects:
+      #   toolchain  cross-compiler prefix and build container (recipes the prefix is cooked
+      #              from, prefix/container make rules). Ordinary recipe edits do not touch it.
+      #   tools      host-side cook/installer/redoxfs binaries built from build/code.
+      #   recipes    configs, recipes and the repo's own src/ tree. Only used to prefer the
+      #              closest package cache; per-package stamps decide what is reusable.
+      - name: Configure build environment
+        id: fp
         shell: bash
+        env:
+          FP_TOOLCHAIN: ${{ hashFiles('build/podman/**', 'build/mk/prefix.mk', 'build/mk/config.mk', 'build/mk/podman.mk', 'build/Makefile', 'build/rust-toolchain.toml', 'build/UPSTREAM.lock', 'build/recipes/core/relibc/**', 'build/recipes/dev/llvm21/**', 'build/recipes/dev/llvm-rt21/**', 'build/recipes/dev/clang21/**', 'build/recipes/dev/lld21/**', 'build/recipes/dev/rust/**', 'build/recipes/dev/gcc13/**', 'build/recipes/dev/binutils-gdb/**', 'build/recipes/dev/libtool/**', 'build/recipes/dev/wasi-libc/**', 'build/recipes/libs/libgcc/**', 'build/recipes/libs/libgmp/**', 'build/recipes/libs/libmpfr/**', 'build/recipes/libs/libstdcxx/**', 'build/recipes/libs/libstdcxx-v3/**', 'build/recipes/libs/mpc/**') }}
+          FP_TOOLS: ${{ hashFiles('build/code/**', 'build/Cargo.toml', 'build/Cargo.lock', 'build/rust-toolchain.toml', 'build/mk/fstools.mk') }}
+          FP_RECIPES: ${{ hashFiles('build/config/**', 'build/recipes/**/recipe.toml', 'build/recipes/**/*.patch', 'src/**') }}
         run: |
-          echo "toolchain=${{ hashFiles('build/Cargo.lock', 'build/config/*.toml', 'build/mk/*.mk', 'build/podman/**', 'build/Makefile') }}" >> "$GITHUB_OUTPUT"
-          echo "build=${{ hashFiles('build/Cargo.lock', 'build/config/*.toml', 'build/recipes/**/recipe.toml', 'build/mk/*.mk', 'build/podman/**', 'build/Makefile') }}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          {
+            echo "toolchain=$FP_TOOLCHAIN"
+            echo "tools=$FP_TOOLS"
+            echo "recipes=$FP_RECIPES"
+          } >> "$GITHUB_OUTPUT"
+          # Exported once here so the per-step "env:" blocks in the job log stay empty.
+          {
+            echo "CI_LOG_DIR=$RUNNER_TEMP/ci-logs"
+            echo "TOOLCHAIN_FP=$FP_TOOLCHAIN"
+            echo "TOOLS_FP=$FP_TOOLS"
+            echo "RECIPES_FP=$FP_RECIPES"
+            echo "CI=1"
+            echo "COOKBOOK_LOGS=true"
+            echo "COOKBOOK_CLEAN_BUILD=false"
+            echo "COOKBOOK_VERBOSE=false"
+            echo "COOKBOOK_COMPRESSED=true"
+            echo "COOKBOOK_GIT_TREELESS=true"
+            echo "COOKBOOK_WEB=true"
+            echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
+          } >> "$GITHUB_ENV"
 
       - name: Install host build dependencies
         shell: bash
         run: |
           set -euo pipefail
-          run_smart() {
-            local label="$1"; shift
-            local log status
-            log="$(mktemp)"
-            if "$@" >"$log" 2>&1; then
-              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" || true
-              echo "::notice::$label: success"
-              rm -f "$log"
-            else
-              status=$?
-              echo "::error::$label failed (exit $status)"
-              cat "$log"
-              rm -f "$log"
-              return "$status"
-            fi
-          }
-          run_smart "Update package indexes" sudo apt-get update -qq
-          run_smart "Install build dependencies" sudo apt-get install -y -qq podman fuse3 libfuse3-dev pkg-config zstd nasm
+          source .github/scripts/ci-lib.sh
+          CI_RETRIES=3 ci_run "apt package indexes" sudo apt-get update -qq
+          CI_RETRIES=3 ci_run "host build dependencies" sudo apt-get install -y -qq podman fuse3 libfuse3-dev pkg-config zstd nasm
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -101,65 +128,53 @@ jobs:
             core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
-      # sccache's GitHub Actions backend uploads each object as soon as rustc or
-      # the C compiler produces it, so a failed build keeps every completed
-      # compilation for the next run. The explicit restore/save steps below
-      # persist the non-compilation state (fetched sources, staged packages,
-      # toolchain and host tools) even when a build step fails.
-      - name: Restore dependency cache
+      # sccache's GitHub Actions backend uploads each object as soon as rustc or the C
+      # compiler produces it, so a failed build keeps every completed compilation. The
+      # three caches below persist the remaining state:
+      #   toolchain  prefix + build container. Exact key only, saved only once complete.
+      #   tools      host tools and cargo registries. Exact key only.
+      #   packages   compiled recipe outputs, the published repo and the package-signing
+      #              key. The key lives here, never with the toolchain, because packages
+      #              are only valid together with the key that signed them.
+      # No restore step falls back across toolchains, tools or recipe configurations.
+      - name: Restore toolchain cache
+        id: cache-toolchain
         uses: actions/cache/restore@v4
         with:
           path: |
+            build/prefix
             build/build/podman
-            build/build/id_ed25519.toml
-            build/build/id_ed25519.pub.toml
-            build/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.sha }}
-          restore-keys: |
-            lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
+          key: lex-toolchain-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}
 
-      - name: Restore prefix cache
-        uses: actions/cache/restore@v4
-        with:
-          path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.sha }}
-          restore-keys: |
-            lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
-            lex-prefix-${{ runner.os }}-
-
-      - name: Restore recipes cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            build/recipes/**/target/**/*.pkgar
-            build/recipes/**/target/**/*.toml
-            build/recipes/**/target/**/*.files
-          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
-          restore-keys: |
-            lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
-            lex-recipes-v2-${{ runner.os }}-
-
-      - name: Restore tools cache
+      - name: Restore host tools cache
+        id: cache-tools
         uses: actions/cache/restore@v4
         with:
           path: |
             build/build/fstools
             build/build/fstools-target
-          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.sha }}
-          restore-keys: |
-            lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
-      - name: Restore compiled repo cache
+      - name: Restore package cache
+        id: cache-pkgs
         uses: actions/cache/restore@v4
         with:
           path: |
             build/repo
-            build/build/x86_64/*/repo.tag
-          key: lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/recipes/**/target/*/stage*.pkgar
+            build/recipes/**/target/*/stage*.toml
+            build/recipes/**/target/*/stage*.files
+            build/recipes/**/target/*/auto_deps.toml
+            build/recipes/**/target/*/ci-inputs.sha256
+          key: lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-${{ steps.fp.outputs.recipes }}-${{ github.sha }}
           restore-keys: |
-            lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-
+            lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-${{ steps.fp.outputs.recipes }}-
+            lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
         if: ${{ github.event.inputs.reuse_run_id != '' }}
@@ -179,117 +194,85 @@ jobs:
           github-token: ${{ github.token }}
           path: reuse-prefix
 
-      - name: Unpack artifacts from the earlier run
+      - name: Verify and unpack artifacts from the earlier run
         if: ${{ github.event.inputs.reuse_run_id != '' }}
-        env:
-          REUSE_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          tar -I zstdmt -xpf reuse-packages/lex-compiled-packages.tar.zst
-          tar -I zstdmt -xpf reuse-prefix/lex-toolchain-prefix.tar.zst
+          source .github/scripts/ci-lib.sh
+          for archive in reuse-packages/lex-compiled-packages.tar.zst reuse-prefix/lex-toolchain-prefix.tar.zst; do
+            .github/scripts/ci-pkg-cache.sh verify-archive "$archive"
+          done
+          ci_run "unpack reused packages" tar -I zstdmt -xpf reuse-packages/lex-compiled-packages.tar.zst
+          ci_run "unpack reused toolchain" tar -I zstdmt -xpf reuse-prefix/lex-toolchain-prefix.tar.zst
           rm -rf reuse-packages reuse-prefix
-          echo "::notice::Restored compiled packages and toolchain from run $REUSE_RUN_ID"
-
-      # Cache extraction can make source directory mtimes newer than the
-      # restored stage packages. Touch the packages so cook treats restored
-      # builds as current; a real source update during fetch still gets a
-      # newer mtime and forces a rebuild.
-      - name: Mark restored package outputs as current
-        if: always()
-        shell: bash
-        run: |
-          find build/recipes -type f -name '*.pkgar' -exec touch {} +
-
-      - name: Mark restored repo tags as current
-        if: always()
-        shell: bash
-        run: |
-          if [ -d build/build ]; then
-            find build/build -type f -name 'repo.tag' -exec touch {} +
-          fi
+          .github/scripts/ci-pkg-cache.sh check-state
+          # The archive is an explicit request to reuse compiled output as-is, so its
+          # repo tags are marked current (otherwise make would recompile everything).
+          find build/build -type f -name repo.tag -exec touch {} +
 
       - name: Compile all recipes
         id: compile
         if: ${{ github.event.inputs.mode != 'iso' }}
-        env:
-          CI: "1"
-          COOKBOOK_LOGS: "true"
-          COOKBOOK_CLEAN_BUILD: "false"
-          COOKBOOK_VERBOSE: "false"
-          COOKBOOK_COMPRESSED: "true"
-          COOKBOOK_GIT_TREELESS: "true"
-          COOKBOOK_WEB: "true"
         shell: bash
         run: |
           set -euo pipefail
-          compile_config() {
-            local config="$1" log status
-            local make_args=(
-              -C build
-              ARCH=x86_64 CONFIG_NAME="$config"
-              PREFIX_BINARY=0
-              PREFIX_USE_UPSTREAM_RUST_COMPILER=0
-              PODMAN_OPTIONS="$PODMAN_OPTIONS"
-            )
-            log="$(mktemp)"
-            print_diagnostics() {
-              local rc="$1"
-              echo "::error::$config recipe compilation failed (exit $rc)"
-              grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:|ld:|undefined reference|cannot find|collect2|signal 9|killed' "$log" | tail -n 80 || true
-              echo "::group::OOM check ($config)"
-              sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 20 || true
-              echo "::endgroup::"
-              echo "::group::Last 120 diagnostic lines ($config)"
-              tail -n 120 "$log"
-              echo "::endgroup::"
-            }
-            if make "${make_args[@]}" fetch >>"$log" 2>&1; then
-              # The sources are present now. Make the restored stage packages
-              # newer than them so cook skips recipes that were already built.
-              find build/recipes -type f \( -name '*.pkgar' -o -name '*.toml' -o -name '*.files' \) \
-                -path '*/target/*' -not -path '*/source/*' -not -path '*/source.tmp/*' -exec touch {} +
-              if make "${make_args[@]}" repo >>"$log" 2>&1; then
-                grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::|(^|[[:space:]])[WE]:' "$log" | tail -n 40 || true
-                echo "::notice::$config recipes: success"
-              else
-                status=$?
-                print_diagnostics "$status"
-                rm -f "$log"
-                return "$status"
-              fi
-            else
-              status=$?
-              print_diagnostics "$status"
-              rm -f "$log"
-              return "$status"
+          source .github/scripts/ci-lib.sh
+          for config in desktop installer; do
+            args=(-C build ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS")
+            CI_RETRIES=3 ci_run "fetch sources ($config)" make "${args[@]}" fetch
+            # Sources are fetched now: keep only packages whose inputs are unchanged.
+            .github/scripts/ci-pkg-cache.sh validate
+            if ! ci_run "compile recipes ($config)" make "${args[@]}" repo; then
+              ci_warn "OOM check ($config)"
+              sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
+              exit 1
             fi
-            rm -f "$log"
-          }
-          compile_config desktop
-          compile_config installer
-          echo "::notice::All recipes compiled successfully"
+          done
+          ci_note "all recipes compiled"
 
-      # Zip-based artifacts drop permissions and symlinks, so the compiled
-      # state is packed as tar.zst and uploaded without further compression.
+      # Stamp every package completed in this run, including when a later recipe failed, so
+      # finished work survives in the cache. Packages cook did not finish have no stamp.
+      - name: Stamp completed packages
+        id: stamp
+        if: ${{ always() && steps.compile.outcome != 'skipped' }}
+        shell: bash
+        run: .github/scripts/ci-pkg-cache.sh stamp
+
+      - name: Record compiled state
+        if: ${{ always() && steps.compile.outcome != 'skipped' }}
+        shell: bash
+        run: .github/scripts/ci-pkg-cache.sh manifest
+
+      - name: Check toolchain prefix is complete
+        id: prefix-state
+        if: ${{ always() }}
+        shell: bash
+        run: .github/scripts/ci-pkg-cache.sh prefix-complete >/dev/null
+
+      # Zip-based artifacts drop permissions and symlinks, so the compiled state is packed as
+      # tar.zst. It carries the signing key and a state manifest next to the packages.
       - name: Package compiled packages and toolchain
         id: package-compiled
         if: ${{ steps.compile.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
+          source .github/scripts/ci-lib.sh
           mkdir -p compiled-out
           LIST="$(mktemp)"
           {
-            printf '%s\0' build/repo
+            printf '%s\0' build/repo build/ci-state.txt build/build/id_ed25519.toml build/build/id_ed25519.pub.toml
             find build/build/x86_64 -type f -name repo.tag -print0
-            find build/recipes -type f \( -name '*.pkgar' -o -name '*.toml' -o -name '*.files' \) \
-              -path '*/target/*' -not -path '*/source/*' -not -path '*/source.tmp/*' -print0
+            find build/recipes \( -path '*/source' -o -path '*/source.tmp' \) -prune -o -type f \
+              \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name 'ci-inputs.sha256' \) \
+              -path '*/target/*' -print0
           } > "$LIST"
-          tar -I 'zstdmt -3' --null -T "$LIST" -cf compiled-out/lex-compiled-packages.tar.zst
-          tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
+          ci_run "pack compiled packages" tar -I 'zstdmt -3' --null -T "$LIST" -cf compiled-out/lex-compiled-packages.tar.zst
+          ci_run "pack toolchain prefix" tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
           rm -f "$LIST"
-          echo "::notice::Compiled package and toolchain archives packaged"
+          .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-compiled-packages.tar.zst
+          .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-toolchain-prefix.tar.zst
 
       - name: Preserve compiled packages
         if: ${{ steps.package-compiled.outcome == 'success' }}
@@ -316,103 +299,74 @@ jobs:
         shell: bash
         run: rm -rf compiled-out
 
-      - name: Save compiled repo cache after compile
-        if: always() && steps.compile.outcome != 'skipped'
+      # Package cache: saved after compile whether or not it succeeded. Skipped when nothing
+      # new was completed and a cache was restored (avoids re-uploading identical state).
+      - name: Save package cache
+        if: ${{ always() && steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '') }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |
             build/repo
-            build/build/x86_64/*/repo.tag
-          key: lex-compiled-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Save dependency cache after compile
-        if: always() && steps.compile.outcome != 'skipped'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/build/podman
             build/build/id_ed25519.toml
             build/build/id_ed25519.pub.toml
-            build/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+            build/recipes/**/target/*/stage*.pkgar
+            build/recipes/**/target/*/stage*.toml
+            build/recipes/**/target/*/stage*.files
+            build/recipes/**/target/*/auto_deps.toml
+            build/recipes/**/target/*/ci-inputs.sha256
+          key: lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-${{ steps.fp.outputs.recipes }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Save prefix cache after compile
-        if: always() && steps.compile.outcome != 'skipped'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
-
-      - name: Save recipes cache after compile
-        if: always() && steps.compile.outcome != 'skipped'
+      # Toolchain: immutable exact key, so never save a half-built prefix.
+      - name: Save toolchain cache
+        if: ${{ always() && steps.cache-toolchain.outputs.cache-hit != 'true' && steps.prefix-state.outputs.complete == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |
-            build/recipes/**/target/**/*.pkgar
-            build/recipes/**/target/**/*.toml
-            build/recipes/**/target/**/*.files
-          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+            build/prefix
+            build/build/podman
+          key: lex-toolchain-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}
 
-      - name: Save tools cache after compile
-        if: always() && steps.compile.outcome != 'skipped'
+      - name: Save host tools cache
+        if: ${{ always() && steps.cache-tools.outputs.cache-hit != 'true' && steps.compile.outcome == 'success' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |
             build/build/fstools
             build/build/fstools-target
-          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-compile
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
       - name: Verify compiled state
         if: ${{ github.event.inputs.mode == 'iso' }}
         shell: bash
         run: |
-          test -d build/repo || { echo "::error::No compiled repo found. Run the workflow with mode=compile first."; exit 1; }
-          test -f build/build/x86_64/desktop/repo.tag || { echo "::error::Missing desktop repo.tag. Run mode=compile first."; exit 1; }
-          test -f build/build/x86_64/installer/repo.tag || { echo "::error::Missing installer repo.tag. Run mode=compile first."; exit 1; }
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          test -d build/repo || { ci_fail "No compiled repo found. Run the workflow with mode=compile first, or pass reuse_run_id."; exit 1; }
+          for config in desktop installer; do
+            test -f "build/build/x86_64/$config/repo.tag" || { ci_fail "Missing $config repo.tag. Run mode=compile first."; exit 1; }
+          done
+          test -f build/build/id_ed25519.pub.toml || { ci_fail "Missing package-signing key; the installer could not verify packages."; exit 1; }
 
       - name: Build Lex Live ISO
         id: build-live
         if: ${{ github.event.inputs.mode != 'compile' }}
-        env:
-          CI: "1"
-          COOKBOOK_LOGS: "true"
-          COOKBOOK_CLEAN_BUILD: "false"
-          COOKBOOK_VERBOSE: "false"
-          COOKBOOK_COMPRESSED: "true"
-          COOKBOOK_GIT_TREELESS: "true"
-          COOKBOOK_WEB: "true"
         shell: bash
         run: |
           set -euo pipefail
-          LOG="$(mktemp)"
-          if make -C build \
-            ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 \
-            PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            PODMAN_OPTIONS="$PODMAN_OPTIONS" \
-            live >"$LOG" 2>&1; then
-            grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
-            rm -f "$LOG"
-            mkdir -p dist
-            cp build/build/x86_64/desktop/redox-live.iso dist/Lex-Live-x86_64.iso
-            test -s dist/Lex-Live-x86_64.iso
-            echo "::notice::Lex Live ISO: built and verified"
-          else
-            status=$?
-            echo "::error::Lex Live ISO build failed (exit $status)"
-            tail -n 120 "$LOG"
-            rm -f "$LOG"
-            exit "$status"
-          fi
+          source .github/scripts/ci-lib.sh
+          ci_run "Lex Live ISO" make -C build ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" live
+          test -s build/build/x86_64/desktop/redox-live.iso || { ci_fail "Live ISO was not produced"; exit 1; }
+          mkdir -p dist
+          cp build/build/x86_64/desktop/redox-live.iso dist/Lex-Live-x86_64.iso
 
       - name: Preserve Lex Live ISO
-        if: ${{ github.event.inputs.mode != 'compile' }}
+        if: ${{ steps.build-live.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-live-x86_64-iso
@@ -420,84 +374,20 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Save dependency cache after Live build
-        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/build/podman
-            build/build/id_ed25519.toml
-            build/build/id_ed25519.pub.toml
-            build/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-live
-
-      - name: Save prefix cache after Live build
-        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-live
-
-      - name: Save recipes cache after Live build
-        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/recipes/**/target/**/*.pkgar
-            build/recipes/**/target/**/*.toml
-            build/recipes/**/target/**/*.files
-          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-live
-
-      - name: Save tools cache after Live build
-        if: always() && (steps.build-live.outcome == 'failure' || steps.build-live.outcome == 'cancelled')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/build/fstools
-            build/build/fstools-target
-          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-live
-
       - name: Build Lex Installer ISO
         id: build-installer
         if: ${{ github.event.inputs.mode != 'compile' }}
-        env:
-          CI: "1"
-          COOKBOOK_LOGS: "true"
-          COOKBOOK_CLEAN_BUILD: "false"
-          COOKBOOK_VERBOSE: "false"
-          COOKBOOK_COMPRESSED: "true"
-          COOKBOOK_GIT_TREELESS: "true"
-          COOKBOOK_WEB: "true"
         shell: bash
         run: |
           set -euo pipefail
-          LOG="$(mktemp)"
-          if make -C build \
-            ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 \
-            PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            PODMAN_OPTIONS="$PODMAN_OPTIONS" \
-            live >"$LOG" 2>&1; then
-            grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|::(warning|error)::' "$LOG" || true
-            rm -f "$LOG"
-            cp build/build/x86_64/installer/redox-live.iso dist/Lex-Installer-x86_64.iso
-            test -s dist/Lex-Installer-x86_64.iso
-            echo "::notice::Lex Installer ISO: built and verified"
-          else
-            status=$?
-            echo "::error::Lex Installer ISO build failed (exit $status)"
-            tail -n 120 "$LOG"
-            rm -f "$LOG"
-            exit "$status"
-          fi
+          source .github/scripts/ci-lib.sh
+          ci_run "Lex Installer ISO" make -C build ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" live
+          test -s build/build/x86_64/installer/redox-live.iso || { ci_fail "Installer ISO was not produced"; exit 1; }
+          mkdir -p dist
+          cp build/build/x86_64/installer/redox-live.iso dist/Lex-Installer-x86_64.iso
 
       - name: Preserve Lex Installer ISO
-        if: ${{ github.event.inputs.mode != 'compile' }}
+        if: ${{ steps.build-installer.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-installer-x86_64-iso
@@ -505,66 +395,56 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Save dependency cache after Installer build
-        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/build/podman
-            build/build/id_ed25519.toml
-            build/build/id_ed25519.pub.toml
-            build/target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: lex-deps-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
-
-      - name: Save prefix cache after Installer build
-        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: build/prefix
-          key: lex-prefix-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
-
-      - name: Save recipes cache after Installer build
-        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/recipes/**/target/**/*.pkgar
-            build/recipes/**/target/**/*.toml
-            build/recipes/**/target/**/*.files
-          key: lex-recipes-v2-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.build }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
-
-      - name: Save tools cache after Installer build
-        if: always() && (steps.build-installer.outcome != 'skipped' || steps.build-live.outcome == 'success')
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            build/build/fstools
-            build/build/fstools-target
-          key: lex-tools-${{ runner.os }}-${{ steps.cache-fingerprint.outputs.toolchain }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
-
-      - name: Create checksums and build information
+      # Installed-system image: the installer profile written to a disk by the same installer
+      # engine the product uses. It is booted from disk (no ISO) by the validation workflow.
+      # This exercises the installed layout, not the graphical installer's own UI flow.
+      - name: Build installed-system disk image
+        id: build-disk
         if: ${{ github.event.inputs.mode != 'compile' }}
+        shell: bash
         run: |
           set -euo pipefail
-          (cd dist && sha256sum Lex-*-x86_64.iso > SHA256SUMS)
+          source .github/scripts/ci-lib.sh
+          ci_run "Installed-system disk image" make -C build ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" build/x86_64/installer/harddrive.img
+          test -s build/build/x86_64/installer/harddrive.img || { ci_fail "Installed-system disk image was not produced"; exit 1; }
+          mkdir -p dist
+          cp build/build/x86_64/installer/harddrive.img dist/Lex-Installed-x86_64.img
+
+      - name: Preserve installed-system disk image
+        if: ${{ steps.build-disk.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-installed-disk-x86_64-img
+          path: dist/Lex-Installed-x86_64.img
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create checksums and build information
+        if: ${{ steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum Lex-Live-x86_64.iso Lex-Installer-x86_64.iso Lex-Installed-x86_64.img > SHA256SUMS)
           {
             echo "Product: Lex OS"
             echo "Architecture: x86_64"
             echo "Commit: $GITHUB_SHA"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Built (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Toolchain fingerprint: $TOOLCHAIN_FP"
+            echo "Host tools fingerprint: $TOOLS_FP"
+            echo "Recipes fingerprint: $RECIPES_FP"
+            echo "Package-signing key SHA256: $(sha256sum build/build/id_ed25519.pub.toml | cut -d' ' -f1)"
             echo "Live profile: desktop"
             echo "Installer profile: installer (desktop-minimal + installer-gui)"
-            echo "Both images are UEFI-bootable live environments."
-            echo "The installer image provides the graphical Redox installer."
+            echo "Lex-Live / Lex-Installer: UEFI-bootable live ISOs."
+            echo "Lex-Installed: installer profile written to a disk image by the installer engine."
+            echo "Validation results are reported by the UEFI validation jobs of the same run."
           } > dist/BUILD-INFO.txt
 
       - name: Preserve checksums and build information
-        if: ${{ github.event.inputs.mode != 'compile' }}
+        if: ${{ steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-iso-metadata
@@ -574,109 +454,58 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  qemu-boot:
-    name: UEFI boot test (${{ matrix.iso }})
-    needs: build-isos
-    if: ${{ github.event.inputs.mode != 'compile' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - artifact: lex-live-x86_64-iso
-            iso: Lex-Live-x86_64.iso
-          - artifact: lex-installer-x86_64-iso
-            iso: Lex-Installer-x86_64.iso
-    steps:
-      - name: Download ISO artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: artifacts
-
-      - name: Install QEMU and UEFI firmware
-        shell: bash
-        run: |
-          set -euo pipefail
-          LOG="$(mktemp)"
-          if sudo apt-get update -qq >"$LOG" 2>&1 && sudo apt-get install -y -qq qemu-system-x86 ovmf >>"$LOG" 2>&1; then
-            grep -Ei '(^|[[:space:]])(warning|warn|error|failed|failure)(:|[[:space:]]|$)|(^|[[:space:]])[WE]:' "$LOG" || true
-            echo "::notice::QEMU and UEFI firmware: ready"
-            rm -f "$LOG"
-          else
-            status=$?
-            echo "::error::QEMU/UEFI dependency installation failed (exit $status)"
-            tail -n 120 "$LOG"
-            rm -f "$LOG"
-            exit "$status"
-          fi
-
-      - name: Boot ISO under UEFI QEMU
-        shell: bash
-        run: |
-          set -euo pipefail
-          ISO="$GITHUB_WORKSPACE/artifacts/${{ matrix.iso }}"
-          test -s "$ISO"
-          OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE_4M.fd' -print -quit 2>/dev/null || true)"
-          OVMF_VARS="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_VARS_4M.fd' -print -quit 2>/dev/null || true)"
-          if [[ -n "$OVMF_CODE" && -n "$OVMF_VARS" ]]; then
-            cp "$OVMF_VARS" OVMF_VARS.fd
-            QEMU_FIRMWARE=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=OVMF_VARS.fd")
-            echo "::notice::Using OVMF pflash: $OVMF_CODE + $OVMF_VARS"
-          else
-            OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE.fd' -print -quit 2>/dev/null || true)"
-            if [[ -z "$OVMF_CODE" ]]; then
-              OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE*.fd' \
-                ! -name '*4M*' ! -name '*secboot*' ! -name '*.ms.fd' -print -quit 2>/dev/null || true)"
-            fi
-            if [[ -z "$OVMF_CODE" ]]; then
-              echo "::error::OVMF UEFI firmware was not found"
-              find /usr/share/OVMF /usr/share/ovmf -maxdepth 2 -type f -name '*.fd' -print 2>/dev/null || true
-              exit 1
-            fi
-            QEMU_FIRMWARE=(-bios "$OVMF_CODE")
-            echo "::notice::Using OVMF BIOS: $OVMF_CODE"
-          fi
-          set +e
-          timeout --signal=TERM --kill-after=10s 300s \
-            qemu-system-x86_64 \
-              -machine q35,accel=tcg -cpu qemu64 -m 2048 -smp 2 \
-              "${QEMU_FIRMWARE[@]}" -cdrom "$ISO" -boot order=d \
-              -display none -serial file:serial.log -debugcon file:debug.log \
-              -global isa-debugcon.iobase=0x402 -monitor none -no-reboot -no-shutdown
-          status=$?
-          set -e
-          if [[ "$status" -ne 0 && "$status" -ne 124 && "$status" -ne 137 ]]; then
-            echo "::error::QEMU exited unexpectedly with status $status"
-            exit "$status"
-          fi
-          cat serial.log debug.log 2>/dev/null > boot.log || true
-          if ! grep -Eiq 'redox|kernel|userspace|init' boot.log; then
-            echo "::error::No recognizable OS boot output was captured"
-            echo "::group::UEFI boot diagnostics"
-            tail -n 120 boot.log
-            echo "::endgroup::"
-            exit 1
-          fi
-          grep -Ei 'redox|kernel|userspace|init|warning|error|failed|panic' boot.log | head -n 40 || true
-          echo "::notice::UEFI boot smoke test: passed"
-
-      - name: Preserve boot diagnostics
-        if: always()
+      # Verbose output was captured to files instead of the job log; keep it for debugging.
+      - name: Preserve captured build logs
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: lex-qemu-${{ matrix.iso }}-diagnostics
-          path: |
-            serial.log
-            debug.log
-            boot.log
+          name: lex-build-logs
+          path: ${{ runner.temp }}/ci-logs
           if-no-files-found: ignore
-          retention-days: 30
+          compression-level: 6
+          retention-days: 7
+
+  validate:
+    name: UEFI validation
+    needs: build-isos
+    if: ${{ github.event.inputs.mode != 'compile' }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/iso-qemu-validation.yml
+
+  # The one status to look at (and to require): fails when the build failed, validation
+  # failed, or validation was skipped even though images were supposed to be built.
+  result:
+    name: ISO pipeline result
+    needs: [build-isos, validate]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate pipeline result
+        shell: bash
+        env:
+          BUILD_RESULT: ${{ needs.build-isos.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          MODE: ${{ github.event.inputs.mode }}
+        run: |
+          set -euo pipefail
+          echo "build=$BUILD_RESULT validate=$VALIDATE_RESULT mode=${MODE:-both}"
+          if [[ "$BUILD_RESULT" != success ]]; then
+            echo "::error::Build did not succeed ($BUILD_RESULT)"; exit 1
+          fi
+          if [[ "${MODE:-both}" == compile ]]; then
+            echo "::notice::compile-only run: packages built, no images or boot tests requested"; exit 0
+          fi
+          if [[ "$VALIDATE_RESULT" != success ]]; then
+            echo "::error::UEFI validation did not succeed ($VALIDATE_RESULT)"; exit 1
+          fi
+          echo "::notice::Images built and every UEFI boot validation passed"
 
   report:
     name: Link artifacts on the pull request
-    needs: [build-isos, qemu-boot]
+    needs: [build-isos, validate, result]
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -690,7 +519,8 @@ jobs:
         uses: actions/github-script@v7
         env:
           BUILD_RESULT: ${{ needs.build-isos.result }}
-          BOOT_RESULT: ${{ needs.qemu-boot.result }}
+          BOOT_RESULT: ${{ needs.validate.result }}
+          PIPELINE_RESULT: ${{ needs.result.result }}
         with:
           script: |
             const marker = '<!-- lex-iso-artifacts -->';
@@ -701,7 +531,7 @@ jobs:
             const listed = await github.rest.actions.listWorkflowRunArtifacts({
               owner, repo, run_id: runId, per_page: 100,
             });
-            const artifacts = listed.data.artifacts.filter((a) => !a.name.includes('diagnostics'));
+            const artifacts = listed.data.artifacts.filter((a) => !a.name.includes('diagnostics') && !a.name.includes('logs'));
             const mb = (bytes) => Math.round(bytes / 1048576) + ' MB';
             const rows = artifacts.map((a) =>
               '| [' + a.name + '](' + runUrl + '/artifacts/' + a.id + ') | ' + mb(a.size_in_bytes) +
@@ -723,7 +553,7 @@ jobs:
               marker,
               '### Lex ISO build for ' + pr.head.sha.slice(0, 7),
               '',
-              'Build and compile: **' + process.env.BUILD_RESULT + '**. UEFI boot tests: **' + process.env.BOOT_RESULT + '**.',
+              'Build and compile: **' + process.env.BUILD_RESULT + '**. UEFI validation: **' + process.env.BOOT_RESULT + '**. Pipeline result: **' + process.env.PIPELINE_RESULT + '**.',
               '',
             ];
             if (rows.length > 0) {

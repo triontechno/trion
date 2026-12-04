@@ -1,196 +1,161 @@
-name: TRION Canonical ISO and QEMU Boot Gate
+name: Lex ISO UEFI Validation
+
+# Boot validation for the images built by lex-iso-builder.yml. This workflow never builds
+# anything and has no push/pull_request triggers, so it cannot duplicate a build:
+#   - workflow_call: invoked by lex-iso-builder.yml for the images of that same run.
+#   - workflow_dispatch: re-validate the images of an earlier run (give its run ID).
+#
+# Every image is booted headless under QEMU with OVMF (UEFI) and must pass all boot stages
+# (firmware -> kernel -> userspace -> operational login prompt); see
+# .github/scripts/qemu-boot-test.sh for exactly what is checked and how failures are told apart.
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "build/**"
-      - "config/**"
-      - "recipes/**"
-      - "src/**"
-      - "ternary/**"
-      - ".github/workflows/iso-qemu-validation.yml"
-  push:
-    branches: [main]
-    paths:
-      - "build/**"
-      - "config/**"
-      - "recipes/**"
-      - "src/**"
-      - "ternary/**"
-      - ".github/workflows/iso-qemu-validation.yml"
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      reuse_run_id:
-        description: "Existing run ID containing trion-x86_64-desktop-live-iso"
+      run_id:
+        description: "Run that produced the images. Empty = the calling run."
+        type: string
         required: false
         default: ""
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID of the Lex ISO run whose image artifacts should be validated"
+        type: string
+        required: true
 
 permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: trion-iso-qemu-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  build-iso:
-    name: Build canonical x86_64 live ISO
-    if: ${{ !inputs.reuse_run_id }}
+  boot:
+    name: UEFI boot (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Live ISO
+            slug: live
+            artifact: lex-live-x86_64-iso
+            file: Lex-Live-x86_64.iso
+            target_disk: false
+          - name: Installer ISO
+            slug: installer
+            artifact: lex-installer-x86_64-iso
+            file: Lex-Installer-x86_64.iso
+            target_disk: false
+          # Same Installer ISO with a blank, empty target disk attached, as when installing.
+          - name: Installer ISO with blank target disk
+            slug: installer-target-disk
+            artifact: lex-installer-x86_64-iso
+            file: Lex-Installer-x86_64.iso
+            target_disk: true
     steps:
-      - name: Check out repository
+      - name: Check out CI scripts
         uses: actions/checkout@v4
-
-      - name: Install host build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman fuse3 libfuse3-dev pkg-config zstd nasm
-
-      - name: Install stable Rust for host-side image tools
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Restore canonical build cache
-        uses: actions/cache@v4
         with:
-          path: |
-            build/build/podman
-            build/prefix
-            build/repo
-            build/recipes
-            build/build/x86_64/desktop
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: redox-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/desktop.toml') }}-${{ github.sha }}
-          restore-keys: |
-            redox-x86_64-${{ runner.os }}-${{ hashFiles('build/**/Cargo.lock', 'build/config/desktop.toml') }}-
-            redox-x86_64-${{ runner.os }}-
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
 
-      - name: Build the canonical Redox-derived live ISO
-        env:
-          CI: "1"
-          COOKBOOK_LOGS: "true"
-          COOKBOOK_CLEAN_BUILD: "false"
-          COOKBOOK_VERBOSE: "false"
-          COOKBOOK_COMPRESSED: "true"
-          COOKBOOK_WEB: "true"
-        run: |
-          set -euo pipefail
-          make -C build \
-            ARCH=x86_64 \
-            CONFIG_NAME=desktop \
-            PREFIX_BINARY=0 \
-            PREFIX_USE_UPSTREAM_RUST_COMPILER=0 \
-            USE_SELINUX=0 \
-            PODMAN_OPTIONS="--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1" \
-            live
-
-          ISO="build/build/x86_64/desktop/redox-live.iso"
-          if [[ ! -s "$ISO" ]]; then
-            echo "::error::Canonical live ISO was not produced at $ISO"
-            find build -type f -name 'redox-live.iso' -print || true
-            exit 1
-          fi
-          sha256sum "$ISO"
-          stat --printf='ISO size: %s bytes\n' "$ISO"
-
-      - name: Preserve ISO artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: trion-x86_64-desktop-live-iso
-          path: build/build/x86_64/desktop/redox-live.iso
-          if-no-files-found: error
-          retention-days: 7
-
-  qemu-boot:
-    name: UEFI QEMU boot smoke test
-    needs: [build-iso]
-    if: ${{ always() && (needs.build-iso.result == 'success' || inputs.reuse_run_id != '') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Download canonical ISO
+      - name: Download image artifact
         uses: actions/download-artifact@v4
         with:
-          name: trion-x86_64-desktop-live-iso
+          name: ${{ matrix.artifact }}
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
           path: artifacts
-          run-id: ${{ inputs.reuse_run_id || github.run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install QEMU and UEFI firmware
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 ovmf
-
-      - name: Boot ISO under UEFI in headless QEMU
         shell: bash
         run: |
           set -euo pipefail
-          ISO="$GITHUB_WORKSPACE/artifacts/redox-live.iso"
-          test -s "$ISO"
+          source .github/scripts/ci-lib.sh
+          CI_RETRIES=3 ci_run "apt package indexes" sudo apt-get update -qq
+          CI_RETRIES=3 ci_run "QEMU and OVMF" sudo apt-get install -y -qq qemu-system-x86 ovmf
+          # Hardware acceleration when the runner offers it; the harness falls back to TCG.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules 2>/dev/null || true
+          sudo udevadm trigger --name-match=kvm 2>/dev/null || true
 
-          OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE_4M.fd' -print -quit 2>/dev/null || true)"
-          OVMF_VARS="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_VARS_4M.fd' -print -quit 2>/dev/null || true)"
-          if [[ -n "$OVMF_CODE" && -n "$OVMF_VARS" ]]; then
-            cp "$OVMF_VARS" OVMF_VARS.fd
-            QEMU_FIRMWARE=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=OVMF_VARS.fd")
-            echo "::notice::Using OVMF pflash: $OVMF_CODE + $OVMF_VARS"
-          else
-            OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE.fd' -print -quit 2>/dev/null || true)"
-            if [[ -z "$OVMF_CODE" ]]; then
-              OVMF_CODE="$(find /usr/share/OVMF /usr/share/ovmf -type f -name 'OVMF_CODE*.fd' \
-                ! -name '*4M*' ! -name '*secboot*' ! -name '*.ms.fd' -print -quit 2>/dev/null || true)"
-            fi
-            if [[ -z "$OVMF_CODE" ]]; then
-              echo "::error::OVMF UEFI firmware was not found"
-              find /usr/share/OVMF /usr/share/ovmf -maxdepth 2 -type f -name '*.fd' -print 2>/dev/null || true
-              exit 1
-            fi
-            QEMU_FIRMWARE=(-bios "$OVMF_CODE")
-            echo "::notice::Using OVMF BIOS: $OVMF_CODE"
-          fi
+      - name: Create blank target disk
+        if: ${{ matrix.target_disk }}
+        shell: bash
+        run: truncate -s 8G target-disk.img
 
-          set +e
-          timeout --signal=TERM --kill-after=10s 300s \
-            qemu-system-x86_64 \
-              -machine q35,accel=tcg \
-              -cpu qemu64 \
-              -m 2048 \
-              -smp 2 \
-              "${QEMU_FIRMWARE[@]}" \
-              -cdrom "$ISO" \
-              -boot order=d \
-              -display none \
-              -serial file:serial.log \
-              -debugcon file:debug.log \
-              -global isa-debugcon.iobase=0x402 \
-              -monitor none \
-              -no-reboot \
-              -no-shutdown
-          qemu_status=$?
-          set -e
+      - name: Boot image under UEFI QEMU
+        shell: bash
+        env:
+          IMAGE: artifacts/${{ matrix.file }}
+          SLUG: ${{ matrix.slug }}
+          NAME: ${{ matrix.name }}
+          TARGET_DISK: ${{ matrix.target_disk }}
+        run: |
+          set -euo pipefail
+          args=(--name "$NAME" --iso "$IMAGE" --outdir "qemu-$SLUG" --timeout 900 --stall 300)
+          if [[ "$TARGET_DISK" == true ]]; then args+=(--extra-disk target-disk.img); fi
+          .github/scripts/qemu-boot-test.sh "${args[@]}"
 
-          if [[ "$qemu_status" -ne 0 && "$qemu_status" -ne 124 && "$qemu_status" -ne 137 ]]; then
-            echo "::error::QEMU exited unexpectedly with status $qemu_status"
-            exit "$qemu_status"
-          fi
-
-          cat serial.log debug.log 2>/dev/null | tee boot.log
-          if ! grep -Eiq 'redox|kernel|userspace|init' boot.log; then
-            echo "::error::No recognizable Redox boot output was captured"
-            exit 1
-          fi
-
-      - name: Preserve boot diagnostics
-        if: always()
+      - name: Preserve boot logs
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: trion-qemu-boot-diagnostics
+          name: lex-qemu-${{ matrix.slug }}-diagnostics
           path: |
-            serial.log
-            debug.log
-            boot.log
+            qemu-${{ matrix.slug }}/serial.log
+            qemu-${{ matrix.slug }}/debugcon.log
+            qemu-${{ matrix.slug }}/qemu-stderr.log
+            qemu-${{ matrix.slug }}/result.json
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
+
+  installed-boot:
+    name: UEFI boot (installed system disk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out CI scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download installed-system disk image
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-installed-disk-x86_64-img
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+          path: artifacts
+
+      - name: Install QEMU and UEFI firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          CI_RETRIES=3 ci_run "apt package indexes" sudo apt-get update -qq
+          CI_RETRIES=3 ci_run "QEMU and OVMF" sudo apt-get install -y -qq qemu-system-x86 ovmf
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules 2>/dev/null || true
+          sudo udevadm trigger --name-match=kvm 2>/dev/null || true
+
+      - name: Boot installed system from disk under UEFI QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          .github/scripts/qemu-boot-test.sh --name "Installed system disk" --disk artifacts/Lex-Installed-x86_64.img --outdir qemu-installed --timeout 900 --stall 300
+
+      - name: Preserve boot logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-qemu-installed-diagnostics
+          path: |
+            qemu-installed/serial.log
+            qemu-installed/debugcon.log
+            qemu-installed/qemu-stderr.log
+            qemu-installed/result.json
+          if-no-files-found: ignore
+          retention-days: 14
