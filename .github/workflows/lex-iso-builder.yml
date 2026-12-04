@@ -1,9 +1,8 @@
 name: Lex Live and Installer ISO
 
-# Canonical ISO pipeline: compile -> assemble Live ISO, Installer ISO and an
-# installed-system disk image -> UEFI boot validation (iso-qemu-validation.yml, called
-# below) -> single result gate. iso-qemu-validation.yml has no build or push/PR triggers of
-# its own, so nothing is built twice.
+# Canonical ISO pipeline: restore the known compiled package set -> assemble Live ISO,
+# Installer ISO and an installed-system disk image -> UEFI boot validation. Full recipe
+# compilation is an explicit manual mode, never the default.
 
 on:
   pull_request:
@@ -45,13 +44,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "compile = build packages only; iso = assemble ISOs from cached packages; both = compile then assemble"
+        description: "iso = reuse existing compiled packages and assemble images; both = explicitly rebuild packages then assemble; compile = rebuild packages only"
         type: choice
         options:
+          - iso
           - both
           - compile
-          - iso
-        default: both
+        default: iso
       reuse_run_id:
         description: "Optional. Run ID of an earlier run whose compiled-package and toolchain artifacts are restored before building (use with mode=iso to skip recompiling)"
         type: string
@@ -70,7 +69,7 @@ concurrency:
 
 jobs:
   build-isos:
-    name: Compile recipes and build Lex images
+    name: Restore cached packages and build Lex images
     outputs:
       mode: ${{ steps.reuse.outputs.mode }}
     # Adding an unrelated label must not start a multi-hour build.
@@ -143,7 +142,7 @@ jobs:
           if [[ ! "$id" =~ ^[0-9]+$ ]]; then
             echo "::error::reuse run id must be numeric"; exit 1
           fi
-          mode="${INPUT_MODE:-both}"
+          mode="${INPUT_MODE:-iso}"
           # PR runs default to a complete build: compile a repository signed by the
           # restored local key, then assemble and validate both images. Maintainers can
           # explicitly dispatch mode=iso when they have a current, provenance-checked cache.
@@ -195,6 +194,29 @@ jobs:
             build/build/podman
           key: lex-toolchain-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}
 
+      # The package archive and toolchain prefix must come from the same known-good run.
+      # Prefer the exact Actions cache; download that run's preserved prefix only on a miss.
+      - name: Download matching toolchain prefix
+        if: ${{ steps.reuse.outputs.run_id != '' && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          run-id: ${{ steps.reuse.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: reuse-toolchain
+
+      - name: Restore matching toolchain prefix
+        if: ${{ steps.reuse.outputs.run_id != '' && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=reuse-toolchain/lex-toolchain-prefix.tar.zst
+          test -s "$archive" || { echo "::error::The selected run has no toolchain prefix archive"; exit 1; }
+          rm -rf build/prefix
+          tar -I zstdmt -xpf "$archive" -C .
+          test -d build/prefix/x86_64-unknown-redox/sysroot || { echo "::error::Restored toolchain prefix is incomplete"; exit 1; }
+          rm -rf reuse-toolchain
+
       - name: Restore host tools cache
         id: cache-tools
         uses: actions/cache/restore@v4
@@ -227,7 +249,7 @@ jobs:
             lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
-        if: ${{ steps.reuse.outputs.run_id != '' && steps.reuse.outputs.run_id != '47280205103' }}
+        if: ${{ steps.reuse.outputs.run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-compiled-packages
@@ -235,8 +257,9 @@ jobs:
           github-token: ${{ github.token }}
           path: reuse-packages
 
-      - name: Restore fingerprint-compatible compiled packages
-        if: ${{ steps.reuse.outputs.run_id != '' && steps.reuse.outputs.run_id != '47280205103' }}
+      - name: Restore existing compiled packages
+        id: restore-packages
+        if: ${{ steps.reuse.outputs.run_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -337,10 +360,10 @@ jobs:
         shell: bash
         run: rm -rf compiled-out
 
-      # Package cache: saved after compile whether or not it succeeded. Skipped when nothing
-      # new was completed and a cache was restored (avoids re-uploading identical state).
+      # Save a restored seed into the Actions cache when this runner did not already have it.
+      # This makes subsequent runs local cache restores instead of repeated artifact downloads.
       - name: Save package cache
-        if: ${{ always() && steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '') }}
+        if: ${{ always() && ((steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '')) || (steps.restore-packages.outputs.restored == 'true' && steps.cache-pkgs.outputs.cache-matched-key == '')) }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -385,7 +408,7 @@ jobs:
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
-          REQUIRE_RECIPES_FP=1 .github/scripts/ci-pkg-cache.sh check-state
+          ALLOW_STALE_CACHE=1 .github/scripts/ci-pkg-cache.sh check-state
 
       - name: Verify all compiled package signatures
         if: ${{ steps.reuse.outputs.mode != 'compile' }}

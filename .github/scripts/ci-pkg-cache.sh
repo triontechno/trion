@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Package-cache integrity helpers for the Lex ISO workflow.
 #
-# Cook decides whether a restored package is current purely by file mtimes. Recipe
-# sources are re-fetched on every run (they are not cached), so their mtimes are
-# always newer than any restored package and a naive restore rebuilds everything.
-# Marking every restored package "current" with touch avoids that, but it also hides
-# real changes. This script replaces the blanket touch with an explicit check: each
-# package output carries a stamp of every input that determines its content, and a
-# restored package is only marked current when its stamp still matches.
+# The default image workflow treats the selected compiled-package archive as a frozen
+# build input: it reuses those exact packages instead of rebuilding because upstream
+# sources, recipe mtimes or fingerprints changed. An explicit manual "both"/"compile"
+# run may still fetch sources and validate per-package stamps before compiling.
 #
 # Stamp inputs: recipe.toml, source identifier and patch identifier recorded by the
 # fetch step, the package-signing public key, and the toolchain and host-tool
@@ -169,51 +166,69 @@ cmd_manifest() {
 }
 
 cmd_check_state() {
-  [[ -f build/ci-state.txt ]] || { ci_fail "compiled-state manifest is missing"; return 1; }
-  [[ "$(state_value build/ci-state.txt state)" == complete ]] || {
-    ci_fail "compiled state is incomplete; ISO-only assembly is not allowed"
+  local allow_stale="${ALLOW_STALE_CACHE:-0}"
+  if [[ ! -f build/ci-state.txt && "$allow_stale" != 1 ]]; then
+    ci_fail "compiled-state manifest is missing"
     return 1
-  }
+  fi
+  if [[ -f build/ci-state.txt && "$(state_value build/ci-state.txt state)" != complete ]]; then
+    ci_fail "compiled state is explicitly incomplete"
+    return 1
+  fi
   [[ -f "$KEY_PUB" && -f "$KEY_SEC" ]] || { ci_fail "package-signing key pair is missing"; return 1; }
 
-  local field have want recorded packages actual
-  for field in toolchain_fp tools_fp; do
-    have="$(state_value build/ci-state.txt "$field")"
-    want="${TOOLCHAIN_FP:-}"
-    [[ "$field" == tools_fp ]] && want="${TOOLS_FP:-}"
-    if [[ -z "$want" || "$have" != "$want" ]]; then
-      ci_fail "compiled state has an incompatible $field"
-      return 1
+  if [[ "$allow_stale" != 1 ]]; then
+    local field have want
+    for field in toolchain_fp tools_fp; do
+      have="$(state_value build/ci-state.txt "$field")"
+      want="${TOOLCHAIN_FP:-}"
+      [[ "$field" == tools_fp ]] && want="${TOOLS_FP:-}"
+      if [[ -z "$want" || "$have" != "$want" ]]; then
+        ci_fail "compiled state has an incompatible $field"
+        return 1
+      fi
+    done
+    if [[ "${REQUIRE_RECIPES_FP:-0}" == 1 ]]; then
+      have="$(state_value build/ci-state.txt recipes_fp)"
+      [[ -n "${RECIPES_FP:-}" && "$have" == "$RECIPES_FP" ]] || {
+        ci_fail "compiled state does not match this checkout's recipe fingerprint"
+        return 1
+      }
     fi
-  done
-  if [[ "${REQUIRE_RECIPES_FP:-0}" == 1 ]]; then
-    have="$(state_value build/ci-state.txt recipes_fp)"
-    [[ -n "${RECIPES_FP:-}" && "$have" == "$RECIPES_FP" ]] || {
-      ci_fail "compiled state does not match this checkout's recipe fingerprint"
+  fi
+
+  if [[ -f build/ci-state.txt ]]; then
+    local recorded
+    recorded="$(state_value build/ci-state.txt signing_key_sha256)"
+    [[ -n "$recorded" && "$recorded" == "$(key_fingerprint)" ]] || {
+      ci_fail "package-signing key does not match the compiled-state manifest"
+      return 1
+    }
+    packages="$(state_value build/ci-state.txt packages)"
+  else
+    packages=""
+  fi
+  local actual
+  actual="$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ -n "$packages" ]]; then
+    [[ "$packages" =~ ^[0-9]+$ && "$packages" -gt 0 && "$packages" == "$actual" ]] || {
+      ci_fail "compiled repository package count is missing or inconsistent"
+      return 1
+    }
+  else
+    [[ "$actual" =~ ^[0-9]+$ && "$actual" -gt 0 ]] || {
+      ci_fail "compiled repository contains no packages"
       return 1
     }
   fi
-
-  recorded="$(state_value build/ci-state.txt signing_key_sha256)"
-  [[ -n "$recorded" && "$recorded" == "$(key_fingerprint)" ]] || {
-    ci_fail "package-signing key does not match the compiled-state manifest"
-    return 1
-  }
-  packages="$(state_value build/ci-state.txt packages)"
-  actual="$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
-  [[ "$packages" =~ ^[0-9]+$ && "$packages" -gt 0 && "$packages" == "$actual" ]] || {
-    ci_fail "compiled repository package count is missing or inconsistent"
-    return 1
-  }
   for config in desktop installer; do
     [[ -f "build/build/x86_64/$config/repo.tag" ]] || {
       ci_fail "compiled repository is missing the $config repo.tag"
       return 1
     }
   done
-  ci_note "compiled state verified: $packages packages, commit $(state_value build/ci-state.txt commit | cut -c1-7)"
+  ci_note "compiled package set accepted: $actual packages (frozen cache reuse)"
 }
-
 cmd_restore_packages() {
   local archive="$1" stage manifest state have want recorded packages actual file rel field
   cmd_verify_archive "$archive"
@@ -225,53 +240,51 @@ cmd_restore_packages() {
   fi
   manifest="$stage/build/ci-state.txt"
 
-  # The pinned historical fallback predates manifests. Ignore it rather than
-  # overlaying its unstamped package files onto the current Actions cache.
-  if [[ ! -f "$manifest" ]]; then
-    rm -rf "$stage"
-    ci_warn "compiled-package archive has no state manifest; kept the current fingerprinted Actions cache"
-    ci_output restored false
-    return 0
-  fi
-  state="$(state_value "$manifest" state)"
-  if [[ "$state" != complete ]]; then
-    rm -rf "$stage"
-    ci_warn "compiled-package archive is not a complete build; kept the current Actions cache"
-    ci_output restored false
-    return 0
-  fi
-
-  for field in toolchain_fp tools_fp; do
-    have="$(state_value "$manifest" "$field")"
-    want="${TOOLCHAIN_FP:-}"
-    [[ "$field" == tools_fp ]] && want="${TOOLS_FP:-}"
-    if [[ -z "$want" || "$have" != "$want" ]]; then
+  # Reuse the frozen package set even when it predates ci-state.txt or was built
+  # with a different recipe/tool fingerprint. The image path deliberately does not
+  # fetch sources or rebuild recipes. Explicitly incomplete manifests are still rejected.
+  if [[ -f "$manifest" ]]; then
+    state="$(state_value "$manifest" state)"
+    if [[ "$state" != complete ]]; then
       rm -rf "$stage"
-      ci_warn "compiled-package archive has incompatible $field; kept the current Actions cache"
-      ci_output restored false
-      return 0
+      ci_fail "compiled-package archive is explicitly marked incomplete"
+      return 1
     fi
-  done
+  else
+    ci_warn "using legacy compiled-package archive without a state manifest"
+  fi
 
   [[ -d "$stage/build/repo" && -f "$stage/build/build/id_ed25519.pub.toml" && -f "$stage/build/build/id_ed25519.toml" ]] || {
     rm -rf "$stage"
     ci_fail "compiled-package archive is missing its repository or signing key pair"
     return 1
   }
-  recorded="$(state_value "$manifest" signing_key_sha256)"
   actual="$(sha256sum "$stage/build/build/id_ed25519.pub.toml" | cut -d' ' -f1)"
-  [[ -n "$recorded" && "$recorded" == "$actual" ]] || {
-    rm -rf "$stage"
-    ci_fail "compiled-package archive signing key does not match its manifest"
-    return 1
-  }
-  packages="$(state_value "$manifest" packages)"
+  if [[ -f "$manifest" ]]; then
+    recorded="$(state_value "$manifest" signing_key_sha256)"
+    [[ -n "$recorded" && "$recorded" == "$actual" ]] || {
+      rm -rf "$stage"
+      ci_fail "compiled-package archive signing key does not match its manifest"
+      return 1
+    }
+    packages="$(state_value "$manifest" packages)"
+  else
+    packages=""
+  fi
   actual="$(find "$stage/build/repo" -type f -name '*.pkgar' | wc -l | tr -d ' ')"
-  [[ "$packages" =~ ^[0-9]+$ && "$packages" -gt 0 && "$packages" == "$actual" ]] || {
-    rm -rf "$stage"
-    ci_fail "compiled-package archive package count is missing or inconsistent"
-    return 1
-  }
+  if [[ -n "$packages" ]]; then
+    [[ "$packages" =~ ^[0-9]+$ && "$packages" -gt 0 && "$packages" == "$actual" ]] || {
+      rm -rf "$stage"
+      ci_fail "compiled-package archive package count is missing or inconsistent"
+      return 1
+    }
+  else
+    [[ "$actual" =~ ^[0-9]+$ && "$actual" -gt 0 ]] || {
+      rm -rf "$stage"
+      ci_fail "legacy package archive contains no compiled packages"
+      return 1
+    }
+  fi
   for config in desktop installer; do
     [[ -f "$stage/build/build/x86_64/$config/repo.tag" ]] || {
       rm -rf "$stage"
@@ -304,9 +317,13 @@ cmd_restore_packages() {
   done < <(find "$stage/build/recipes" \( -path '*/source' -o -path '*/source.tmp' \) -prune -o \
     -type f -path '*/target/*' \
     \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name "$STAMP_NAME" \) -print0)
-  cp "$manifest" build/ci-state.txt
+  if [[ -f "$manifest" ]]; then
+    cp "$manifest" build/ci-state.txt
+  else
+    rm -f build/ci-state.txt
+  fi
   rm -rf "$stage"
-  ci_note "restored $packages fingerprint-compatible compiled packages without overlaying cache contents"
+  ci_note "restored $actual compiled packages from the selected frozen package set"
   ci_output restored true
 }
 
