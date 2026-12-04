@@ -227,7 +227,7 @@ jobs:
             lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
-        if: ${{ steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.run_id != '' && steps.reuse.outputs.run_id != '47280205103' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-compiled-packages
@@ -236,7 +236,7 @@ jobs:
           path: reuse-packages
 
       - name: Restore fingerprint-compatible compiled packages
-        if: ${{ steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.run_id != '' && steps.reuse.outputs.run_id != '47280205103' }}
         shell: bash
         run: |
           set -euo pipefail
