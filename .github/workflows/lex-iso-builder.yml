@@ -271,9 +271,13 @@ jobs:
             build/target
             ~/.cargo/registry
             ~/.cargo/git
-          key: lex-deps-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-legacy-seed
+          # Exact cache keys saved by successful run 47280205103. The broad prefix
+          # remains as a fallback for any newer cache generation.
+          key: lex-deps-Linux-6e9b79caf46fd96c76bba54a03b638030665f05743aa57ebe0d5d160b9f3a879-47280205103-1-installer
           restore-keys: |
-            lex-deps-${{ runner.os }}-
+            lex-deps-Linux-6e9b79caf46fd96c76bba54a03b638030665f05743aa57ebe0d5d160b9f3a879-47280205103-1-compile
+            lex-deps-Linux-6e9b79caf46fd96c76bba54a03b638030665f05743aa57ebe0d5d160b9f3a879-
+            lex-deps-Linux-
 
       - name: Restore existing compiled packages
         id: restore-packages
