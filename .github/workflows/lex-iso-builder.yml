@@ -307,7 +307,7 @@ jobs:
               _ci_clean <"$plan_log" | tail -n 20
               exit 1
             fi
-            recipe_total="$(sed -nE 's/.*Build summary: [0-9]+ need build with total of ([0-9]+) recipes?.*/\\1/p' "$plan_log" | tail -n 1)"
+            recipe_total="$(awk '/Build summary:/ { for (i = 1; i <= NF; i++) if ($i == "of") { print $(i + 1); exit } }' "$plan_log")"
             if [[ ! "$recipe_total" =~ ^[0-9]+$ ]]; then
               ci_warn "cookbook did not report a recipe total for $config; heartbeat will show completed count only"
               recipe_total=0
