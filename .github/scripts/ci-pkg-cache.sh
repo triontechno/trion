@@ -150,7 +150,7 @@ state_value() {
 }
 
 cmd_manifest() {
-  local state="\${1:-incomplete}"
+  local state="${1:-incomplete}"
   [[ "$state" == complete || "$state" == incomplete ]] || {
     ci_fail "manifest state must be complete or incomplete"
     return 2
@@ -158,10 +158,10 @@ cmd_manifest() {
   mkdir -p build
   {
     echo "state=$state"
-    echo "commit=\${GITHUB_SHA:-unknown}"
-    echo "toolchain_fp=\${TOOLCHAIN_FP:-unset}"
-    echo "tools_fp=\${TOOLS_FP:-unset}"
-    echo "recipes_fp=\${RECIPES_FP:-unset}"
+    echo "commit=${GITHUB_SHA:-unknown}"
+    echo "toolchain_fp=${TOOLCHAIN_FP:-unset}"
+    echo "tools_fp=${TOOLS_FP:-unset}"
+    echo "recipes_fp=${RECIPES_FP:-unset}"
     echo "signing_key_sha256=$(key_fingerprint)"
     echo "packages=$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
   } >build/ci-state.txt
@@ -179,16 +179,16 @@ cmd_check_state() {
   local field have want recorded packages actual
   for field in toolchain_fp tools_fp; do
     have="$(state_value build/ci-state.txt "$field")"
-    want="\${TOOLCHAIN_FP:-}"
-    [[ "$field" == tools_fp ]] && want="\${TOOLS_FP:-}"
+    want="${TOOLCHAIN_FP:-}"
+    [[ "$field" == tools_fp ]] && want="${TOOLS_FP:-}"
     if [[ -z "$want" || "$have" != "$want" ]]; then
       ci_fail "compiled state has an incompatible $field"
       return 1
     fi
   done
-  if [[ "\${REQUIRE_RECIPES_FP:-0}" == 1 ]]; then
+  if [[ "${REQUIRE_RECIPES_FP:-0}" == 1 ]]; then
     have="$(state_value build/ci-state.txt recipes_fp)"
-    [[ -n "\${RECIPES_FP:-}" && "$have" == "$RECIPES_FP" ]] || {
+    [[ -n "${RECIPES_FP:-}" && "$have" == "$RECIPES_FP" ]] || {
       ci_fail "compiled state does not match this checkout's recipe fingerprint"
       return 1
     }
@@ -243,8 +243,8 @@ cmd_restore_packages() {
 
   for field in toolchain_fp tools_fp; do
     have="$(state_value "$manifest" "$field")"
-    want="\${TOOLCHAIN_FP:-}"
-    [[ "$field" == tools_fp ]] && want="\${TOOLS_FP:-}"
+    want="${TOOLCHAIN_FP:-}"
+    [[ "$field" == tools_fp ]] && want="${TOOLS_FP:-}"
     if [[ -z "$want" || "$have" != "$want" ]]; then
       rm -rf "$stage"
       ci_warn "compiled-package archive has incompatible $field; kept the current Actions cache"
@@ -293,12 +293,12 @@ cmd_restore_packages() {
   install -D -m 600 "$stage/build/build/id_ed25519.toml" "$KEY_SEC"
   install -D -m 644 "$stage/build/build/id_ed25519.pub.toml" "$KEY_PUB"
   while IFS= read -r -d '' file; do
-    rel="\${file#"$stage/"}"
+    rel="${file#"$stage/"}"
     mkdir -p "$(dirname "$rel")"
     cp -p "$file" "$rel"
   done < <(find "$stage/build/build/x86_64" -type f -name repo.tag -print0)
   while IFS= read -r -d '' file; do
-    rel="\${file#"$stage/"}"
+    rel="${file#"$stage/"}"
     mkdir -p "$(dirname "$rel")"
     cp -p "$file" "$rel"
   done < <(find "$stage/build/recipes" \( -path '*/source' -o -path '*/source.tmp' \) -prune -o \
