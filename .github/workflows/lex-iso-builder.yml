@@ -3,12 +3,12 @@ name: Lex Live and Installer ISO
 # Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
 # Installer ISO and an installed-system disk image -> UEFI boot validation.
 #
-# Package reuse is automatic. The seed is the newest successful run whose toolchain and
-# host-tool fingerprints match this checkout; no run id is needed for ordinary pull
-# requests. When the recipe set is unchanged the images are assembled from the frozen
-# packages (mode=iso); when it changed, the restored packages are kept and only stale
-# packages are rebuilt (mode=both). Explicit run ids remain available for recovery and
-# reproducibility.
+# Package reuse is automatic. The seed is the newest completed run whose build job
+# uploaded a complete, fingerprint-compatible package set; no run id is needed for
+# ordinary pull requests. When the recipe set is unchanged the images are assembled from
+# the frozen packages (mode=iso); when it changed, the restored packages are kept and only
+# stale packages are rebuilt (mode=both). Explicit run ids remain available for recovery
+# and reproducibility.
 
 on:
   pull_request:
@@ -124,9 +124,10 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # Priority: explicit workflow input -> PR reuse-run label -> newest compatible run.
-      # Ordinary pull requests never name a run id: the selector picks the newest successful
-      # run whose toolchain and host tools match this checkout, and refuses anything else.
-      # A recipe change downgrades the run to mode=both, so only stale packages rebuild.
+      # Ordinary pull requests never name a run id: the selector picks the newest completed
+      # run whose build job uploaded a complete package set with a matching toolchain.
+      # A recipe or host-tools change downgrades the run to mode=both, so only stale
+      # packages rebuild.
       - name: Select earlier run to reuse
         id: reuse
         shell: bash

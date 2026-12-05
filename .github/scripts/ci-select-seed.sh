@@ -4,8 +4,8 @@
 # Priority:
 #   1. explicit workflow_dispatch run id (recovery / reproducibility)
 #   2. reuse-run-<id> pull request label
-#   3. newest successful run whose toolchain and host-tool fingerprints match this
-#      checkout (ordinary pull requests never need to name a run id)
+#   3. newest completed run with a complete, fingerprint-compatible package set
+#      (ordinary pull requests never need to name a run id)
 #
 # A seed is only usable when the toolchain fingerprint in its BUILD-INFO metadata matches
 # this checkout: those packages were produced by the same compiler. A host-tools mismatch
@@ -42,7 +42,7 @@ list_candidate_runs() {
     jq -r '.workflow_runs[].id' "$SEED_RUNS_JSON"
     return 0
   fi
-  api "/actions/workflows/$WORKFLOW_FILE/runs?status=success&per_page=50" |
+  api "/actions/workflows/$WORKFLOW_FILE/runs?status=completed&per_page=50" |
     jq -r '.workflow_runs[].id'
 }
 
@@ -160,8 +160,9 @@ if [[ "$requested_mode" == compile ]]; then
   exit 0
 fi
 
-# Newest compatible seed wins. Runs without a complete package set or with foreign
-# fingerprints are skipped, so an incompatible archive is never silently accepted.
+# Newest compatible seed wins. A completed run is usable when its build job uploaded a
+# complete package set with matching fingerprints; the run's overall conclusion does not
+# matter, because a UEFI-only failure still leaves a valid compiled package set.
 while IFS= read -r candidate; do
   [[ -n "$candidate" ]] || continue
   [[ "$candidate" != "${CURRENT_RUN_ID:-}" ]] || continue
