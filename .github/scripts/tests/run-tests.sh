@@ -304,6 +304,29 @@ PY
 }
 expect_rc "package cache restore and save path lists are identical" 0 cache_paths_check
 
+echo "== kernel/userspace ABI"
+ROOT="$(cd "$SCRIPTS/../.." && pwd)"
+RT_SRC="$ROOT/src/relibc/redox-rt/src"
+KERNEL_RECIPE="$ROOT/build/recipes/core/kernel/recipe.toml"
+
+# An unpinned upstream kernel is how the ISO came to boot a kernel that had dropped
+# SYS_DUP2: bootstrap died with ENOSYS and no userspace ever started.
+expect_grep "ISO kernel is pinned to a commit" '^rev = "[0-9a-f]{40}"$' "$KERNEL_RECIPE"
+expect_no_grep "ISO kernel is not built from the unbuildable vendored tree" '^path = "src/kernel"' "$KERNEL_RECIPE"
+
+# bootstrap links the vendored runtime, so every syscall it issues must exist in the
+# kernel the ISO ships.
+if [[ ! -d "$RT_SRC" ]]; then
+  bad "vendored redox-rt source not found at $RT_SRC"
+else
+  dropped="$(grep -rhoE 'SYS_(DUP2|FSTAT|FLINK|FRENAME|UNLINKAT)' "$RT_SRC" | sort -u | tr '\n' ' ')"
+  if [[ -z "${dropped// /}" ]]; then
+    ok "vendored redox-rt issues no syscalls the ISO kernel dropped"
+  else
+    bad "vendored redox-rt still issues dropped syscalls: $dropped"
+  fi
+fi
+
 echo "== smart logging"
 # shellcheck source=../ci-lib.sh
 (

@@ -701,11 +701,11 @@ pub fn dup2(fd: usize, newfd: usize, buf: &[u8]) -> Result<usize> {
 
     let res = unsafe {
         syscall::syscall4(
-            syscall::SYS_DUP2,
+            syscall::SYS_DUP_INTO,
             fd,
-            newfd,
             buf.as_ptr() as usize,
             buf.len(),
+            newfd,
         )
     };
 
@@ -738,12 +738,11 @@ pub fn unlink<T: AsRef<str>>(path: T, flags: usize) -> Result<usize> {
     )?);
     let reference_str = reference.as_ref();
     unsafe {
-        syscall::syscall4(
-            syscall::SYS_UNLINKAT,
-            root_fd.as_raw_fd(),
-            reference_str.as_ptr() as usize,
+        root_fd.as_raw_fd().raw_call(
+            reference_str.as_ptr(),
             reference_str.len(),
-            flags,
+            CallFlags::STD_FS | CallFlags::WRITE,
+            &StdFsCallMeta::new(StdFsCallKind::Unlinkat, flags as u64, 0),
         )
     }
 }
@@ -972,16 +971,14 @@ impl FdTbl {
     pub fn from_binary_fd(filetable_fd: FdGuardUpper) -> Result<Self> {
         let mut fdtbl = Self::new();
         let files_reader_fd = filetable_fd.as_raw_fd();
-        let buf = b"refresh";
-        unsafe {
-            syscall::syscall4(
-                syscall::SYS_DUP2,
-                files_reader_fd,
-                files_reader_fd,
-                buf.as_ptr() as usize,
-                buf.len(),
-            )
-        }?;
+        // The kernel rebuilds the filetable's serialized contents on refresh; read them
+        // back through the same descriptor below.
+        syscall::call_wo(
+            files_reader_fd,
+            &[],
+            CallFlags::empty(),
+            &[syscall::FileTableVerb::Refresh as u64],
+        )?;
 
         fdtbl.resize(Self::DEFAULT_CAPACITY);
 
