@@ -50,7 +50,7 @@ on:
           - iso
           - both
           - compile
-        default: both
+        default: iso
       reuse_run_id:
         description: "For mode=iso, provide a newer successful run with a complete package artifact (state manifest + public verification key). Run 47280205103 is a legacy bootstrap and is not a valid package seed."
         type: string
@@ -126,7 +126,7 @@ jobs:
           INPUT_MODE: ${{ github.event.inputs.mode }}
           EVENT_NAME: ${{ github.event_name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          DEFAULT_RUN_ID: "47280205103"
+          DEFAULT_RUN_ID: "47359849943"
         run: |
           set -euo pipefail
           id="${INPUT_RUN_ID:-}"
@@ -142,12 +142,12 @@ jobs:
           if [[ ! "$id" =~ ^[0-9]+$ ]]; then
             echo "::error::reuse run id must be numeric"; exit 1
           fi
-          mode="${INPUT_MODE:-both}"
-          # The known-green run 47280205103 built both ISOs successfully from source,
-          # but its legacy package archive omitted the verification key and state manifest.
-          # Default to a fresh signed build; never consume that incomplete archive as packages.
-          if [[ "$mode" == "iso" && ( -z "${INPUT_RUN_ID:-}" || "$id" == "$DEFAULT_RUN_ID" ) ]]; then
-            echo "::error::mode=iso requires reuse_run_id from a newer successful run with a package manifest and public key"
+          mode="${INPUT_MODE:-iso}"
+          # Run 47359849943 produced the first complete compiled-package archive,
+          # including its state manifest and public verification key. Never use the
+          # older legacy bootstrap archive, which lacks both.
+          if [[ "$mode" == "iso" && "$id" == "47280205103" ]]; then
+            echo "::error::run 47280205103 is a legacy archive without a state manifest/public key"
             exit 1
           fi
           echo "run_id=$id" >> "$GITHUB_OUTPUT"
