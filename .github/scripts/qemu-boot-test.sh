@@ -47,7 +47,7 @@ RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
 # in the EFI shell means every entry failed.
 # An unhandled exception in PID 0 (bootstrap) means userspace died before init ran; the
 # kernel reports that as a register dump, not as a "KERNEL PANIC" line.
-RE_FATAL='KERNEL PANIC|Double fault|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
+RE_FATAL='KERNEL PANIC|Double fault|panicked at src/relibc/redox-rt|failed to populate fds|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
 # Reported as warnings (bounded), never fatal on their own.
 RE_WARN='panicked at|[^[:alnum:]_](error|failed|failure)[^[:alnum:]_]'
 
@@ -169,8 +169,16 @@ else
   fi
 fi
 
-ACCEL="tcg" CPU="core2duo"
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then ACCEL="kvm"; CPU="host"; fi
+# Default to TCG: the Redox kernel has hung under KVM on the GitHub runner.
+# Set QEMU_ACCEL=kvm to opt in when the kernel is known to boot there.
+ACCEL="${QEMU_ACCEL:-tcg}" CPU="core2duo"
+if [[ "$ACCEL" == "kvm" ]]; then
+  if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+    CPU="host"
+  else
+    ACCEL="tcg"
+  fi
+fi
 
 DRIVES=()
 if [[ -n "$ISO" && "$ATTACH" == cdrom ]]; then
