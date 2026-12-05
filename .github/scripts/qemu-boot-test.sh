@@ -222,7 +222,7 @@ try:
         sock.recv(4096)
     except socket.timeout:
         pass
-    sock.sendall(b"sendkey ret\\n")
+    sock.sendall(b"sendkey ret\n")
 finally:
     sock.close()
 PY
