@@ -1,5 +1,10 @@
+# Pinned: an ISO build must be reproducible, and the kernel ABI must match the vendored
+# userspace it boots. src/base/bootstrap links src/relibc/redox-rt against
+# src/kernel/syscall (0.9.6); upstream only removed syscall numbers and helpers since
+# that pin, not data layouts. Do not point this at src/kernel until that tree compiles.
 [source]
 git = "https://gitlab.redox-os.org/redox-os/kernel.git"
+rev = "85743b656f69ced98f0236d08f284ef12f2620ab"
 
 [build]
 template = "custom"

@@ -1,0 +1,4 @@
+Redox OS starting...
+bootstrap: starting initfs scheme
+hdaudiod panicked at src/main.rs:5: no device
+login: 

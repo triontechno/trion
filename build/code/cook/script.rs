@@ -79,7 +79,30 @@ function DYNAMIC_STATIC_INIT {
 }
 
 function GNU_CONFIG_GET {
-  wget -O "$1" "https://gitlab.redox-os.org/redox-os/gnu-config/-/raw/master/config.sub?inline=false"
+  # The raw-file endpoint can answer 403 to CI runners. Retry it, then fall
+  # back to a git clone of the same repository, which is how recipe sources
+  # are fetched from this host.
+  local dest="$1"
+  local url="https://gitlab.redox-os.org/redox-os/gnu-config/-/raw/master/config.sub?inline=false"
+  local tries
+  for tries in 1 2 3
+  do
+    if wget -O "${dest}" "${url}"
+    then
+      return 0
+    fi
+    sleep $((tries * 5))
+  done
+  echo "GNU_CONFIG_GET: download failed, falling back to git clone" >&2
+  local tmp
+  tmp="$(mktemp -d)"
+  if git clone --depth 1 https://gitlab.redox-os.org/redox-os/gnu-config.git "${tmp}" && cp "${tmp}/config.sub" "${dest}"
+  then
+    rm -rf "${tmp}"
+    return 0
+  fi
+  rm -rf "${tmp}"
+  return 1
 }
 "#;
 

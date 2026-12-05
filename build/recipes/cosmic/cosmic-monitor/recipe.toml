@@ -1,6 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-monitor.git"
-branch = "master"
+rev = "d79ff440dfa899ea6e9a3019dcfd9f9e8a44448d"
 
 [build]
 template = "custom"

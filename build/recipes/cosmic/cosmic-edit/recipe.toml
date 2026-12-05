@@ -1,5 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-edit.git"
+rev = "4ac1cc84f784d4f89327f3d3459af2633ceb4f12"
 
 [build]
 template = "custom"
