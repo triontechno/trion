@@ -264,6 +264,14 @@ expect_grep "seed: the selected run id is reported" '^run_id=200$' "$WORK/seed-o
 expect_rc "seed: changed recipe set downgrades to incremental compile" 0 select_seed RECIPES_FP=rfChanged
 expect_grep "seed: changed recipes compile only stale packages" '^mode=both$' "$WORK/seed-out.txt"
 : >"$WORK/seed-out.txt"
+expect_rc "seed: host-tools mismatch still reuses packages" 0 select_seed TOOLS_FP=tlChanged
+expect_grep "seed: host-tools mismatch downgrades to incremental compile" '^mode=both$' "$WORK/seed-out.txt"
+expect_grep "seed: host-tools mismatch still selects the run" '^run_id=200$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: explicit host-tools mismatch is accepted" 0 select_seed INPUT_RUN_ID=200 TOOLS_FP=tlChanged
+expect_grep "seed: explicit host-tools mismatch uses the run" '^run_id=200$' "$WORK/seed-out.txt"
+expect_grep "seed: explicit host-tools mismatch rebuilds incrementally" '^mode=both$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
 expect_rc "seed: a foreign toolchain is never accepted" 0 select_seed TOOLCHAIN_FP=tcOther TOOLS_FP=tlOther
 expect_grep "seed: no compatible run means a full compile" '^mode=both$' "$WORK/seed-out.txt"
 expect_grep "seed: no compatible run reports no seed" '^run_id=$' "$WORK/seed-out.txt"

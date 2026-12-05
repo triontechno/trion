@@ -7,11 +7,12 @@
 #   3. newest successful run whose toolchain and host-tool fingerprints match this
 #      checkout (ordinary pull requests never need to name a run id)
 #
-# A seed is only usable when the fingerprints recorded in its BUILD-INFO metadata match
-# this checkout: those packages were produced by the same compiler and the same host
-# tools, so the frozen repository and its signatures can be trusted. When the recipe set
-# also matches, the images are assembled from the frozen packages (mode=iso). When it does
-# not, the packages are restored as a starting point and only stale packages are rebuilt
+# A seed is only usable when the toolchain fingerprint in its BUILD-INFO metadata matches
+# this checkout: those packages were produced by the same compiler. A host-tools mismatch
+# is allowed with an incremental rebuild, because the host tools are rebuilt from this
+# checkout and the compiled packages do not depend on their ABI. When the recipe set also
+# matches, the images are assembled from the frozen packages (mode=iso). When it does not,
+# the packages are restored as a starting point and only stale packages are rebuilt
 # (mode=both). No seed at all also means mode=both, so a first run still works.
 #
 # Environment:
@@ -100,9 +101,10 @@ seed_status() { # seed_status RUN_ID -> "fingerprints|reason"; prints nothing us
     echo "toolchain fingerprint mismatch"; return 1
   fi
   if [[ "$tools" != "${TOOLS_FP:-}" ]]; then
-    echo "host tools fingerprint mismatch"; return 1
+    printf '%s\thost-tools-mismatch\n' "$recipes"
+  else
+    printf '%s\tmatch\n' "$recipes"
   fi
-  echo "$recipes"
 }
 
 emit() { # emit RUN_ID MODE SOURCE REASON
@@ -133,13 +135,18 @@ esac
 
 if [[ -n "$explicit_id" ]]; then
   [[ "$explicit_id" =~ ^[0-9]+$ ]] || { ci_fail "reuse run id must be numeric"; exit 1; }
-  if ! reason="$(seed_status "$explicit_id")"; then
-    ci_fail "run $explicit_id cannot seed this build: $reason"
-    ci_fail "pick a run whose toolchain and host tools match this checkout, or run with mode=both"
+  if ! result="$(seed_status "$explicit_id")"; then
+    ci_fail "run $explicit_id cannot seed this build: $result"
+    ci_fail "pick a run whose toolchain matches this checkout, or run with mode=both"
     exit 1
   fi
+  IFS=$'\t' read -r recipes tools_status <<<"$result"
   mode="${requested_mode:-iso}"
-  if [[ "$reason" != "${RECIPES_FP:-}" ]]; then
+  if [[ "$tools_status" != "match" ]]; then
+    if [[ -z "$requested_mode" ]]; then mode=both; fi
+    ci_warn "run $explicit_id was built with different host tools; restoring its packages and rebuilding host tools (mode=$mode)"
+  fi
+  if [[ "$recipes" != "${RECIPES_FP:-}" ]]; then
     if [[ "$mode" == iso ]]; then
       ci_warn "run $explicit_id was built from a different recipe set; freezing it is an explicit choice ($explicit_source)"
     fi
@@ -158,19 +165,27 @@ fi
 while IFS= read -r candidate; do
   [[ -n "$candidate" ]] || continue
   [[ "$candidate" != "${CURRENT_RUN_ID:-}" ]] || continue
-  if ! recipes="$(seed_status "$candidate")"; then
+  if ! result="$(seed_status "$candidate")"; then
     continue
   fi
+  IFS=$'\t' read -r recipes tools_status <<<"$result"
   mode="${requested_mode:-}"
   if [[ -z "$mode" ]]; then
-    if [[ "$recipes" == "${RECIPES_FP:-}" ]]; then
+    if [[ "$recipes" == "${RECIPES_FP:-}" && "$tools_status" == "match" ]]; then
       mode=iso
       reason="frozen package set matches this checkout"
     else
       mode=both
-      reason="recipe set changed; stale packages will be rebuilt"
+      if [[ "$recipes" != "${RECIPES_FP:-}" ]]; then
+        reason="recipe set changed; stale packages will be rebuilt"
+      else
+        reason="host tools changed; packages restored and stale packages rebuilt"
+      fi
     fi
   else
+    if [[ "$mode" == iso && "$tools_status" != "match" ]]; then
+      ci_warn "run $candidate was built with different host tools; freezing its packages was requested"
+    fi
     reason="requested explicitly"
   fi
   emit "$candidate" "$mode" "latest compatible run" "$reason"
