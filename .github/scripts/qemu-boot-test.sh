@@ -45,7 +45,9 @@ RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
 # Any of these, at any time, means the boot has failed.
 # "BdsDxe: failed to load" alone is not fatal: firmware tries the next boot entry. Landing
 # in the EFI shell means every entry failed.
-RE_FATAL='KERNEL PANIC|Double fault|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)'
+# An unhandled exception in PID 0 (bootstrap) means userspace died before init ran; the
+# kernel reports that as a register dump, not as a "KERNEL PANIC" line.
+RE_FATAL='KERNEL PANIC|Double fault|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
 # Reported as warnings (bounded), never fatal on their own.
 RE_WARN='panicked at|[^[:alnum:]_](error|failed|failure)[^[:alnum:]_]'
 
@@ -198,6 +200,50 @@ observe() {
   fi
 }
 
+# Deliver Enter through the QEMU monitor (HMP). Non-zero means the monitor was unreachable
+# or rejected the command, so a silently ignored key press is never mistaken for success.
+send_enter() {
+  python3 - "$MONITOR" <<'PYEOF'
+import socket, sys, time
+
+try:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(3)
+    sock.connect(sys.argv[1])
+    greeting = b""
+    try:
+        while b"(qemu)" not in greeting:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            greeting += chunk
+    except socket.timeout:
+        pass
+    sock.sendall(b"sendkey ret\n")
+    time.sleep(0.3)
+    reply = b""
+    try:
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            reply += chunk
+            if reply.rstrip().endswith(b"(qemu)"):
+                break
+    except socket.timeout:
+        pass
+    sock.close()
+    lowered = reply.lower()
+    if b"unknown command" in lowered or b"invalid" in lowered or b"error" in lowered:
+        sys.stderr.write(reply.decode("utf-8", "replace"))
+        sys.exit(1)
+    sys.exit(0)
+except OSError as exc:
+    sys.stderr.write(str(exc) + "\n")
+    sys.exit(1)
+PYEOF
+}
+
 # ---- run and observe ------------------------------------------------------------------
 echo "::notice::$NAME: booting ($ACCEL, ${MEMORY}MB, $FW_DESC, timeout ${TIMEOUT}s)"
 "${CMD[@]}" >"$QEMU_LOG" 2>&1 &
@@ -206,32 +252,25 @@ cleanup() { kill "$QPID" 2>/dev/null; sleep 1; kill -9 "$QPID" 2>/dev/null; wait
 trap cleanup EXIT
 
 START=$SECONDS LAST_SIZE=-1 LAST_GROWTH=$SECONDS STATUS="timeout" RC=10 REASON="" BOOT_KEY_SENT=0
+KEY_ATTEMPTS=0 LAST_KEY_AT=$((SECONDS - 5))
 while ((SECONDS - START < TIMEOUT)); do
   sleep 3
   # The Redox bootloader presents an interactive mode selector and waits for keyboard
-  # input. Headless QEMU has no human keyboard, so select its default entry with Enter.
-  # Do this only after the bootloader explicitly displays its selector prompt.
-  if ((BOOT_KEY_SENT == 0)) && grep -aq "Arrow keys and enter select mode" "$SERIAL" && [[ -S "$MONITOR" ]]; then
-    if python3 - "$MONITOR" <<'PY'
-import socket, sys
-sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-sock.settimeout(2)
-try:
-    sock.connect(sys.argv[1])
-    try:
-        sock.recv(4096)
-    except socket.timeout:
-        pass
-    sock.sendall(b"sendkey ret\n")
-finally:
-    sock.close()
-PY
-    then
-      BOOT_KEY_SENT=1
-      echo "::notice::$NAME: selected default boot entry after bootloader menu appeared"
+  # input. Headless QEMU has no human keyboard, so select its default entry with Enter
+  # through the QEMU monitor. A single key press can be lost if it arrives before the
+  # bootloader's input loop is ready, so repeat it (bounded) until the kernel starts.
+  if ((BOOT_KEY_SENT == 0)) && grep -aq "Arrow keys and enter select mode" "$SERIAL" &&
+    [[ -S "$MONITOR" ]] && ((SECONDS - LAST_KEY_AT >= 5)) && ((KEY_ATTEMPTS < 6)); then
+    KEY_ATTEMPTS=$((KEY_ATTEMPTS + 1)) LAST_KEY_AT=$SECONDS
+    if send_enter; then
+      echo "::notice::$NAME: sent Enter to the bootloader menu (attempt $KEY_ATTEMPTS)"
+    else
+      echo "::warning::$NAME: QEMU monitor rejected the key command (attempt $KEY_ATTEMPTS)"
     fi
   fi
   observe
+  # Once the kernel runs the bootloader is no longer waiting, so stop pressing keys.
+  [[ "$STAGE_KERNEL" != missing ]] && BOOT_KEY_SENT=1
   if [[ -n "$FATAL_LINE" ]]; then STATUS="fatal"; RC=11; REASON="$FATAL_LINE"; break; fi
   if ((ALL_OK)); then STATUS="pass"; RC=0; break; fi
   if ! kill -0 "$QPID" 2>/dev/null; then

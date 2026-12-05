@@ -239,6 +239,44 @@ GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc2 TOOLS_FP=tl1 \
 [[ -f "$RESTORE_DEST/build/repo/pkg.pkgar" ]] && ok "complete archive is reused across toolchain fingerprint changes" || bad "mismatched-fingerprint archive was not restored"
 [[ ! -e "$RESTORE_DEST/build/repo/legacy-package.pkgar" ]] && ok "new selected package set replaces legacy packages" || bad "old legacy package survived replacement"
 
+echo "== package seed selection"
+SEED="$SCRIPTS/ci-select-seed.sh"
+SEEDS="$WORK/seeds"; mkdir -p "$SEEDS/200" "$SEEDS/100" "$SEEDS/300"
+cat >"$SEEDS/runs.json" <<'EOF'
+{"workflow_runs":[{"id":200},{"id":100},{"id":300}]}
+EOF
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":11},{"name":"lex-iso-metadata","id":12}]}' >"$SEEDS/200/artifacts.json"
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":21},{"name":"lex-iso-metadata","id":22}]}' >"$SEEDS/100/artifacts.json"
+# 300 has packages but no metadata artifact: it can never be a seed.
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":31}]}' >"$SEEDS/300/artifacts.json"
+printf 'Toolchain fingerprint: tcNew\nHost tools fingerprint: tlNew\nRecipes fingerprint: rfNew\n' >"$SEEDS/200/BUILD-INFO.txt"
+printf 'Toolchain fingerprint: tcOld\nHost tools fingerprint: tlOld\nRecipes fingerprint: rfOld\n' >"$SEEDS/100/BUILD-INFO.txt"
+select_seed() { # select_seed ENV... -- runs the selector with the offline fixtures
+  env REPO=triontechno/trion CURRENT_RUN_ID=999 TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew \
+    RECIPES_FP=rfNew SEED_RUNS_JSON="$SEEDS/runs.json" SEED_ARTIFACTS_DIR="$SEEDS" \
+    GITHUB_OUTPUT="$WORK/seed-out.txt" "$@" "$SEED" >"$WORK/out.txt" 2>&1
+}
+: >"$WORK/seed-out.txt"
+expect_rc "seed: newest compatible run is selected automatically" 0 select_seed
+expect_grep "seed: matching recipes reuse the frozen package set" '^mode=iso$' "$WORK/seed-out.txt"
+expect_grep "seed: the selected run id is reported" '^run_id=200$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: changed recipe set downgrades to incremental compile" 0 select_seed RECIPES_FP=rfChanged
+expect_grep "seed: changed recipes compile only stale packages" '^mode=both$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: a foreign toolchain is never accepted" 0 select_seed TOOLCHAIN_FP=tcOther TOOLS_FP=tlOther
+expect_grep "seed: no compatible run means a full compile" '^mode=both$' "$WORK/seed-out.txt"
+expect_grep "seed: no compatible run reports no seed" '^run_id=$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: explicit run id is honoured" 0 select_seed INPUT_RUN_ID=200
+expect_grep "seed: explicit run id is used" '^run_id=200$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: incompatible explicit run id fails loudly" 1 select_seed INPUT_RUN_ID=100
+expect_grep "seed: incompatible explicit run id names the reason" 'fingerprint mismatch' "$WORK/out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: compile-only mode needs no seed" 0 select_seed INPUT_MODE=compile
+expect_grep "seed: compile-only mode is reported" '^mode=compile$' "$WORK/seed-out.txt"
+
 echo "== smart logging"
 # shellcheck source=../ci-lib.sh
 (

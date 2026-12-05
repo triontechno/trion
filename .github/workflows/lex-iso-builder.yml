@@ -1,8 +1,14 @@
 name: Lex Live and Installer ISO
 
-# Canonical ISO pipeline: restore the known compiled package set -> assemble Live ISO,
-# Installer ISO and an installed-system disk image -> UEFI boot validation. Full recipe
-# compilation is an explicit manual mode, never the default.
+# Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
+# Installer ISO and an installed-system disk image -> UEFI boot validation.
+#
+# Package reuse is automatic. The seed is the newest successful run whose toolchain and
+# host-tool fingerprints match this checkout; no run id is needed for ordinary pull
+# requests. When the recipe set is unchanged the images are assembled from the frozen
+# packages (mode=iso); when it changed, the restored packages are kept and only stale
+# packages are rebuilt (mode=both). Explicit run ids remain available for recovery and
+# reproducibility.
 
 on:
   pull_request:
@@ -44,15 +50,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "iso = reuse existing compiled packages and assemble images; both = explicitly rebuild packages then assemble; compile = rebuild packages only"
+        description: "auto = reuse the newest compatible seed and compile only stale packages; iso = force the frozen package set; both = rebuild stale packages then assemble; compile = rebuild packages only"
         type: choice
         options:
+          - auto
           - iso
           - both
           - compile
-        default: iso
+        default: auto
       reuse_run_id:
-        description: "For mode=iso, provide a newer successful run with a complete package artifact (state manifest + public verification key). Run 47280205103 is a legacy bootstrap and is not a valid package seed."
+        description: "Optional recovery/reproducibility seed. Leave empty to let the pipeline pick the newest compatible run. Any id given here must have a complete package artifact (state manifest + public verification key) built with the same toolchain and host tools."
         type: string
         default: ""
 
@@ -116,8 +123,10 @@ jobs:
             echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
           } >> "$GITHUB_ENV"
 
-      # Priority: explicit workflow input -> PR reuse-run label -> last known-good build.
-      # The fallback is a fully green run with both ISOs, compiled packages and toolchain.
+      # Priority: explicit workflow input -> PR reuse-run label -> newest compatible run.
+      # Ordinary pull requests never name a run id: the selector picks the newest successful
+      # run whose toolchain and host tools match this checkout, and refuses anything else.
+      # A recipe change downgrades the run to mode=both, so only stale packages rebuild.
       - name: Select earlier run to reuse
         id: reuse
         shell: bash
@@ -126,33 +135,12 @@ jobs:
           INPUT_MODE: ${{ github.event.inputs.mode }}
           EVENT_NAME: ${{ github.event_name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          DEFAULT_RUN_ID: "47359849943"
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          id="${INPUT_RUN_ID:-}"
-          source="workflow input"
-          if [[ -z "$id" ]]; then
-            id="$(jq -r '(if type == "array" then . else [] end) | map(select(test("^reuse-run-[0-9]+$")) | sub("^reuse-run-"; "")) | first // ""' <<<"${PR_LABELS:-null}")"
-            source="PR label"
-          fi
-          if [[ -z "$id" ]]; then
-            id="$DEFAULT_RUN_ID"
-            source="last known-good build"
-          fi
-          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
-            echo "::error::reuse run id must be numeric"; exit 1
-          fi
-          mode="${INPUT_MODE:-iso}"
-          # Run 47359849943 produced the first complete compiled-package archive,
-          # including its state manifest and public verification key. Never use the
-          # older legacy bootstrap archive, which lacks both.
-          if [[ "$mode" == "iso" && "$id" == "47280205103" ]]; then
-            echo "::error::run 47280205103 is a legacy archive without a state manifest/public key"
-            exit 1
-          fi
-          echo "run_id=$id" >> "$GITHUB_OUTPUT"
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "::notice::Toolchain seed: run $id ($source); build mode=$mode"
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-select-seed.sh
 
       - name: Install host build dependencies
         shell: bash
@@ -271,20 +259,41 @@ jobs:
           .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
           rm -rf reuse-packages
 
+      # mode=both compiles packages, so it needs the signing key. The key is deliberately
+      # never published with the package artifact; it only lives in the Actions cache.
+      - name: Check the package cache can sign new packages
+        if: ${{ steps.reuse.outputs.mode == 'both' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          if [[ ! -f build/build/id_ed25519.toml ]]; then
+            ci_fail "mode=both must sign rebuilt packages, but the package cache holds no signing key"
+            ci_fail "Seed the cache with a mode=compile run on main, or dispatch this pipeline with mode=iso to reuse frozen packages"
+            exit 1
+          fi
+
       # Make would otherwise see the checked-out filesystem config as newer than the
       # archived repo.tag and invoke `cook` as a dependency of `make live`. Touch both
       # verified tags after restore so ISO/disk targets consume the frozen repo as-is.
+      # repo.tag is an empty marker file created by `touch` in mk/repo.mk, so it is
+      # checked for existence, not for size.
       - name: Freeze restored package set
         if: ${{ steps.reuse.outputs.mode == 'iso' }}
         shell: bash
         run: |
           set -euo pipefail
+          source .github/scripts/ci-lib.sh
           for config in desktop installer; do
             tag="build/build/x86_64/$config/repo.tag"
-            test -s "$tag" || { echo "::error::Missing restored $config repository tag"; exit 1; }
+            test -f "$tag" || { ci_fail "Missing restored $config repository tag ($tag)"; exit 1; }
             touch "$tag"
           done
-          echo "::notice::Using frozen compiled packages; recipe compilation is disabled"
+          test -f build/repo/x86_64-unknown-redox/repo.toml ||
+            { ci_fail "Restored package repository has no repo.toml"; exit 1; }
+          packages="$(find build/repo -type f -name '*.pkgar' | wc -l | tr -d ' ')"
+          ((packages > 0)) || { ci_fail "Restored package repository is empty"; exit 1; }
+          ci_note "frozen package set: $packages compiled packages; recipe compilation is disabled"
 
       - name: Compile all recipes
         id: compile
@@ -440,7 +449,7 @@ jobs:
           key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
       - name: Verify compiled state
-        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         env:
           REQUIRE_SIGNING_PRIVATE_KEY: ${{ steps.reuse.outputs.mode == 'both' && '1' || '0' }}
         shell: bash
@@ -450,7 +459,7 @@ jobs:
           .github/scripts/ci-pkg-cache.sh check-state
 
       - name: Verify all compiled package signatures
-        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -459,7 +468,7 @@ jobs:
 
       - name: Build Lex Live ISO
         id: build-live
-        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -480,7 +489,7 @@ jobs:
 
       - name: Build Lex Installer ISO
         id: build-installer
-        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -504,7 +513,7 @@ jobs:
       # This exercises the installed layout, not the graphical installer's own UI flow.
       - name: Build installed-system disk image
         id: build-disk
-        if: ${{ steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -525,7 +534,7 @@ jobs:
           retention-days: 30
 
       - name: Create checksums and build information
-        if: ${{ steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -548,7 +557,7 @@ jobs:
           } > dist/BUILD-INFO.txt
 
       - name: Preserve checksums and build information
-        if: ${{ steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-iso-metadata
@@ -557,6 +566,46 @@ jobs:
             dist/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 30
+
+      # One readable summary of what this run reused, built and produced.
+      - name: Summarize pipeline
+        if: ${{ always() }}
+        shell: bash
+        env:
+          MODE: ${{ steps.reuse.outputs.mode }}
+          SEED_RUN: ${{ steps.reuse.outputs.run_id }}
+          SEED_SOURCE: ${{ steps.reuse.outputs.source }}
+          SEED_REASON: ${{ steps.reuse.outputs.reason }}
+          COMPILE_RESULT: ${{ steps.compile.outcome }}
+          LIVE_RESULT: ${{ steps.build-live.outcome }}
+          INSTALLER_RESULT: ${{ steps.build-installer.outcome }}
+          DISK_RESULT: ${{ steps.build-disk.outcome }}
+        run: |
+          set -uo pipefail
+          [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || exit 0
+          packages="$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
+          reused="frozen package set"
+          [[ "${MODE:-}" == both ]] && reused="restored packages plus incremental compile"
+          {
+            echo "### Lex ISO pipeline"
+            echo
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Build mode | ${MODE:-unknown} (${reused}) |"
+            echo "| Package seed | ${SEED_RUN:-none} (${SEED_SOURCE:-n/a}) |"
+            echo "| Seed decision | ${SEED_REASON:-n/a} |"
+            echo "| Compiled packages | ${packages:-0} |"
+            echo "| Recipe compile | ${COMPILE_RESULT:-skipped} |"
+            echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
+            echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
+            echo "| Installed disk image | ${DISK_RESULT:-skipped} |"
+            echo
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [[ -f dist/SHA256SUMS ]]; then
+            echo '```' >>"$GITHUB_STEP_SUMMARY"
+            cat dist/SHA256SUMS >>"$GITHUB_STEP_SUMMARY"
+            echo '```' >>"$GITHUB_STEP_SUMMARY"
+          fi
 
       # Verbose output was captured to files instead of the job log; keep it for debugging.
       - name: Preserve captured build logs

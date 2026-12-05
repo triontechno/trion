@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Chooses the compiled-package seed and build mode for the Lex ISO pipeline.
+#
+# Priority:
+#   1. explicit workflow_dispatch run id (recovery / reproducibility)
+#   2. reuse-run-<id> pull request label
+#   3. newest successful run whose toolchain and host-tool fingerprints match this
+#      checkout (ordinary pull requests never need to name a run id)
+#
+# A seed is only usable when the fingerprints recorded in its BUILD-INFO metadata match
+# this checkout: those packages were produced by the same compiler and the same host
+# tools, so the frozen repository and its signatures can be trusted. When the recipe set
+# also matches, the images are assembled from the frozen packages (mode=iso). When it does
+# not, the packages are restored as a starting point and only stale packages are rebuilt
+# (mode=both). No seed at all also means mode=both, so a first run still works.
+#
+# Environment:
+#   REPO, CURRENT_RUN_ID, GITHUB_TOKEN     repository and run identity
+#   TOOLCHAIN_FP, TOOLS_FP, RECIPES_FP     fingerprints of this checkout
+#   INPUT_RUN_ID, INPUT_MODE, PR_LABELS    workflow inputs and labels
+#   SEED_RUNS_JSON, SEED_ARTIFACTS_DIR     optional offline fixtures for tests
+#
+# Outputs (via ci_output): run_id, mode, source, reason
+
+set -euo pipefail
+# shellcheck source=ci-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ci-lib.sh"
+
+WORKFLOW_FILE="lex-iso-builder.yml"
+API="https://api.github.com/repos/${REPO:-}"
+
+api() { # api PATH -> JSON
+  curl -fsSL --retry 3 --retry-delay 5 \
+    -H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is required}" \
+    -H "Accept: application/vnd.github+json" \
+    "$API$1"
+}
+
+list_candidate_runs() {
+  if [[ -n "${SEED_RUNS_JSON:-}" ]]; then
+    jq -r '.workflow_runs[].id' "$SEED_RUNS_JSON"
+    return 0
+  fi
+  api "/actions/workflows/$WORKFLOW_FILE/runs?status=success&per_page=50" |
+    jq -r '.workflow_runs[].id'
+}
+
+artifacts_for() { # artifacts_for RUN_ID -> "name id" lines
+  local id="$1"
+  if [[ -n "${SEED_ARTIFACTS_DIR:-}" ]]; then
+    [[ -f "$SEED_ARTIFACTS_DIR/$id/artifacts.json" ]] || return 0
+    jq -r '.artifacts[] | "\(.name) \(.id)"' "$SEED_ARTIFACTS_DIR/$id/artifacts.json"
+    return 0
+  fi
+  api "/actions/runs/$id/artifacts?per_page=100" | jq -r '.artifacts[] | "\(.name) \(.id)"'
+}
+
+build_info_for() { # build_info_for RUN_ID ARTIFACT_ID -> BUILD-INFO.txt on stdout
+  local run_id="$1" artifact_id="$2" work zip
+  if [[ -n "${SEED_ARTIFACTS_DIR:-}" ]]; then
+    cat "$SEED_ARTIFACTS_DIR/$run_id/BUILD-INFO.txt" 2>/dev/null
+    return 0
+  fi
+  work="$(mktemp -d)"
+  zip="$work/metadata.zip"
+  # The zip endpoint redirects to signed blob storage, which needs no Authorization header.
+  curl -fsSL --retry 3 --retry-delay 5 \
+    -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+    "$API/actions/artifacts/$artifact_id/zip" -o "$zip" || { rm -rf "$work"; return 1; }
+  python3 - "$zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    for name in archive.namelist():
+        if name.endswith("BUILD-INFO.txt"):
+            sys.stdout.write(archive.read(name).decode("utf-8", "replace"))
+            break
+PY
+  local rc=$?
+  rm -rf "$work"
+  return $rc
+}
+
+info_value() { # info_value KEY  (reads BUILD-INFO on stdin)
+  awk -v key="$1" -F': *' '$1 == key { print $2; exit }'
+}
+
+seed_status() { # seed_status RUN_ID -> "fingerprints|reason"; prints nothing usable on failure
+  local id="$1" artifacts art_id info toolchain tools recipes
+  artifacts="$(artifacts_for "$id")"
+  art_id="$(awk '$1 == "lex-compiled-packages" { print $2; exit }' <<<"$artifacts")"
+  [[ -n "$art_id" ]] || { echo "no compiled-package artifact"; return 1; }
+  art_id="$(awk '$1 == "lex-iso-metadata" { print $2; exit }' <<<"$artifacts")"
+  [[ -n "$art_id" ]] || { echo "no build metadata artifact"; return 1; }
+  info="$(build_info_for "$id" "$art_id")" || { echo "build metadata unreadable"; return 1; }
+  toolchain="$(info_value 'Toolchain fingerprint' <<<"$info")"
+  tools="$(info_value 'Host tools fingerprint' <<<"$info")"
+  recipes="$(info_value 'Recipes fingerprint' <<<"$info")"
+  [[ -n "$toolchain" && -n "$tools" ]] || { echo "build metadata has no fingerprints"; return 1; }
+  if [[ "$toolchain" != "${TOOLCHAIN_FP:-}" ]]; then
+    echo "toolchain fingerprint mismatch"; return 1
+  fi
+  if [[ "$tools" != "${TOOLS_FP:-}" ]]; then
+    echo "host tools fingerprint mismatch"; return 1
+  fi
+  echo "$recipes"
+}
+
+emit() { # emit RUN_ID MODE SOURCE REASON
+  ci_output run_id "$1"
+  ci_output mode "$2"
+  ci_output source "$3"
+  ci_output reason "$4"
+  if [[ -n "$1" ]]; then
+    ci_note "package seed: run $1 ($3); build mode=$2; $4"
+  else
+    ci_note "package seed: none ($3); build mode=$2; $4"
+  fi
+}
+
+explicit_id="${INPUT_RUN_ID:-}"
+explicit_source="workflow input"
+if [[ -z "$explicit_id" ]]; then
+  explicit_id="$(jq -r '(if type == "array" then . else [] end) | map(select(test("^reuse-run-[0-9]+$")) | sub("^reuse-run-"; "")) | first // ""' <<<"${PR_LABELS:-null}")"
+  explicit_source="PR label"
+fi
+
+requested_mode="${INPUT_MODE:-}"
+[[ "$requested_mode" == auto ]] && requested_mode=""
+case "$requested_mode" in
+  ""|iso|both|compile) ;;
+  *) ci_fail "unknown build mode '$requested_mode' (expected auto, iso, both or compile)"; exit 1 ;;
+esac
+
+if [[ -n "$explicit_id" ]]; then
+  [[ "$explicit_id" =~ ^[0-9]+$ ]] || { ci_fail "reuse run id must be numeric"; exit 1; }
+  if ! reason="$(seed_status "$explicit_id")"; then
+    ci_fail "run $explicit_id cannot seed this build: $reason"
+    ci_fail "pick a run whose toolchain and host tools match this checkout, or run with mode=both"
+    exit 1
+  fi
+  mode="${requested_mode:-iso}"
+  if [[ "$reason" != "${RECIPES_FP:-}" ]]; then
+    if [[ "$mode" == iso ]]; then
+      ci_warn "run $explicit_id was built from a different recipe set; freezing it is an explicit choice ($explicit_source)"
+    fi
+  fi
+  emit "$explicit_id" "$mode" "$explicit_source" "selected explicitly"
+  exit 0
+fi
+
+if [[ "$requested_mode" == compile ]]; then
+  emit "" compile "workflow input" "compile-only run requested"
+  exit 0
+fi
+
+# Newest compatible seed wins. Runs without a complete package set or with foreign
+# fingerprints are skipped, so an incompatible archive is never silently accepted.
+while IFS= read -r candidate; do
+  [[ -n "$candidate" ]] || continue
+  [[ "$candidate" != "${CURRENT_RUN_ID:-}" ]] || continue
+  if ! recipes="$(seed_status "$candidate")"; then
+    continue
+  fi
+  mode="${requested_mode:-}"
+  if [[ -z "$mode" ]]; then
+    if [[ "$recipes" == "${RECIPES_FP:-}" ]]; then
+      mode=iso
+      reason="frozen package set matches this checkout"
+    else
+      mode=both
+      reason="recipe set changed; stale packages will be rebuilt"
+    fi
+  else
+    reason="requested explicitly"
+  fi
+  emit "$candidate" "$mode" "latest compatible run" "$reason"
+  exit 0
+done < <(list_candidate_runs)
+
+emit "" "${requested_mode:-both}" "no compatible run" "no reusable package set for this toolchain; compiling from the restored cache"

@@ -1,5 +1,13 @@
+# Built from this repository's vendored kernel tree, never from upstream HEAD.
+#
+# The kernel and the userspace on it are one ABI pair: src/base/bootstrap links the
+# vendored src/relibc/redox-rt and src/kernel/syscall (filetable refresh through
+# SYS_DUP2, TRION guest syscalls), while the system relibc refreshes the same filetable
+# through SYS_CALL/FileTableVerb::Refresh. The vendored kernel implements both. Upstream
+# HEAD is a moving target: it dropped SYS_DUP2, which made the ISO kernel return ENOSYS
+# to bootstrap and panic before any userspace could start.
 [source]
-git = "https://gitlab.redox-os.org/redox-os/kernel.git"
+path = "src/kernel"
 
 [build]
 template = "custom"
