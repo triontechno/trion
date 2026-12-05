@@ -163,10 +163,17 @@ fi
 # Newest compatible seed wins. A completed run is usable when its build job uploaded a
 # complete package set with matching fingerprints; the run's overall conclusion does not
 # matter, because a UEFI-only failure still leaves a valid compiled package set.
+# Resolve the candidate list first: a missing token or a failed API call must fail the
+# step, not silently fall through to a full recompile.
+if ! candidates="$(list_candidate_runs)"; then
+  ci_fail "could not list candidate runs; check GITHUB_TOKEN and the Actions API"
+  exit 1
+fi
 while IFS= read -r candidate; do
   [[ -n "$candidate" ]] || continue
   [[ "$candidate" != "${CURRENT_RUN_ID:-}" ]] || continue
   if ! result="$(seed_status "$candidate")"; then
+    ci_warn "seed candidate $candidate skipped: $result"
     continue
   fi
   IFS=$'\t' read -r recipes tools_status <<<"$result"
@@ -191,6 +198,6 @@ while IFS= read -r candidate; do
   fi
   emit "$candidate" "$mode" "latest compatible run" "$reason"
   exit 0
-done < <(list_candidate_runs)
+done <<<"$candidates"
 
 emit "" "${requested_mode:-both}" "no compatible run" "no reusable package set for this toolchain; compiling from the restored cache"

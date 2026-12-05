@@ -132,6 +132,7 @@ jobs:
         id: reuse
         shell: bash
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
           INPUT_MODE: ${{ github.event.inputs.mode }}
           EVENT_NAME: ${{ github.event_name }}
