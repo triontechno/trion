@@ -221,13 +221,18 @@ jobs:
             ~/.cargo/git
           key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
+      # Restore package cache
+      # The path list must stay byte-identical to the one in "Save package cache": the cache
+      # version is a hash of the paths, so a path that appears in only one of the two steps
+      # makes every saved cache unreachable (that is why package caches never restored).
+      # The compiled-state manifest is not cached; a compile run regenerates it before it
+      # is verified, and the cache key itself already pins the toolchain and tools.
       - name: Restore package cache
         id: cache-pkgs
         uses: actions/cache/restore@v4
         with:
           path: |
             build/repo
-            build/ci-state.txt
             build/build/id_ed25519.toml
             build/build/id_ed25519.pub.toml
             build/recipes/**/target/*/stage*.pkgar
@@ -408,6 +413,7 @@ jobs:
 
       # Save a restored seed into the Actions cache when this runner did not already have it.
       # This makes subsequent runs local cache restores instead of repeated artifact downloads.
+      # The path list must stay byte-identical to "Restore package cache" (see the note there).
       - name: Save package cache
         if: ${{ always() && steps.reuse.outputs.mode != 'iso' && steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '') }}
         continue-on-error: true

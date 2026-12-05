@@ -277,6 +277,33 @@ expect_grep "seed: incompatible explicit run id names the reason" 'fingerprint m
 expect_rc "seed: compile-only mode needs no seed" 0 select_seed INPUT_MODE=compile
 expect_grep "seed: compile-only mode is reported" '^mode=compile$' "$WORK/seed-out.txt"
 
+echo "== package cache path lists"
+# actions/cache derives its version hash from the path list, so a path present in only one
+# of the restore/save steps silently makes every saved cache unreachable.
+cache_paths_check() {
+  python3 - "$SCRIPTS/../workflows/lex-iso-builder.yml" <<'PY'
+import re, sys
+
+text = open(sys.argv[1]).read()
+blocks = []
+pattern = re.compile(r"^(?P<indent> *)path: \|\n(?P<body>(?:(?P=indent) +[^\n]*\n)*)", re.MULTILINE)
+for match in pattern.finditer(text):
+    lines = [line.strip() for line in match.group("body").splitlines() if line.strip()]
+    if "build/repo" in lines:
+        blocks.append(lines)
+if len(blocks) != 2:
+    print(f"expected 2 package cache path lists, found {len(blocks)}")
+    sys.exit(1)
+if blocks[0] != blocks[1]:
+    print("restore and save path lists differ:")
+    print("  restore:", blocks[0])
+    print("  save:   ", blocks[1])
+    sys.exit(1)
+print(f"restore and save lists match ({len(blocks[0])} paths)")
+PY
+}
+expect_rc "package cache restore and save path lists are identical" 0 cache_paths_check
+
 echo "== smart logging"
 # shellcheck source=../ci-lib.sh
 (
