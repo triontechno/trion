@@ -141,6 +141,8 @@ IMAGE="${ISO:-$DISK}"
 command -v "$QEMU_BIN" >/dev/null || die "$QEMU_BIN not found"
 mkdir -p "$OUTDIR"
 SERIAL="$OUTDIR/serial.log" DEBUGCON="$OUTDIR/debugcon.log" QEMU_LOG="$OUTDIR/qemu-stderr.log"
+MONITOR="$OUTDIR/qemu-monitor.sock"
+rm -f "$MONITOR"
 : >"$SERIAL"; : >"$DEBUGCON"
 
 # shellcheck disable=SC2086 # OVMF_DIRS is a space-separated list of directories
@@ -181,7 +183,7 @@ fi
 
 CMD=("$QEMU_BIN" -machine q35 -accel "$ACCEL" -cpu "$CPU" -smp 2 -m "$MEMORY"
   "${FW[@]}" "${DRIVES[@]}"
-  -display none -monitor none -no-reboot
+  -display none -monitor "unix:$MONITOR,server=on,wait=off" -no-reboot
   -serial "file:$SERIAL" -debugcon "file:$DEBUGCON" -global isa-debugcon.iobase=0x402)
 
 # observe: analyse the serial console, then fold in OVMF's debug console. QEMU's file
@@ -203,9 +205,32 @@ QPID=$!
 cleanup() { kill "$QPID" 2>/dev/null; sleep 1; kill -9 "$QPID" 2>/dev/null; wait "$QPID" 2>/dev/null; }
 trap cleanup EXIT
 
-START=$SECONDS LAST_SIZE=-1 LAST_GROWTH=$SECONDS STATUS="timeout" RC=10 REASON=""
+START=$SECONDS LAST_SIZE=-1 LAST_GROWTH=$SECONDS STATUS="timeout" RC=10 REASON="" BOOT_KEY_SENT=0
 while ((SECONDS - START < TIMEOUT)); do
   sleep 3
+  # The Redox bootloader presents an interactive mode selector and waits for keyboard
+  # input. Headless QEMU has no human keyboard, so select its default entry with Enter.
+  # Do this only after the bootloader explicitly displays its selector prompt.
+  if ((BOOT_KEY_SENT == 0)) && grep -aq "Arrow keys and enter select mode" "$SERIAL" && [[ -S "$MONITOR" ]]; then
+    if python3 - "$MONITOR" <<'PY'
+import socket, sys
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.settimeout(2)
+try:
+    sock.connect(sys.argv[1])
+    try:
+        sock.recv(4096)
+    except socket.timeout:
+        pass
+    sock.sendall(b"sendkey ret\\n")
+finally:
+    sock.close()
+PY
+    then
+      BOOT_KEY_SENT=1
+      echo "::notice::$NAME: selected default boot entry after bootloader menu appeared"
+    fi
+  fi
   observe
   if [[ -n "$FATAL_LINE" ]]; then STATUS="fatal"; RC=11; REASON="$FATAL_LINE"; break; fi
   if ((ALL_OK)); then STATUS="pass"; RC=0; break; fi
