@@ -27,10 +27,13 @@
 #   --stall SEC           max seconds without new serial output before the boot is
 #                         declared hung            (default 300)
 #   --memory MB           guest memory             (default 4096)
+#   --max-serial-mb MB    stop the boot when the serial log exceeds MB (default 64);
+#                         a boot stuck in an exception loop otherwise fills the disk
 #   --outdir DIR          where logs and result.json are written (default ./qemu-out)
 #
 # Exit codes: 0 pass | 10 stage missing at timeout | 11 fatal boot failure detected
 #             12 setup error | 13 QEMU exited before the boot completed | 14 console hung
+#             15 serial log exceeded --max-serial-mb
 
 set -uo pipefail
 
@@ -45,14 +48,16 @@ RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
 # Any of these, at any time, means the boot has failed.
 # "BdsDxe: failed to load" alone is not fatal: firmware tries the next boot entry. Landing
 # in the EFI shell means every entry failed.
-# An unhandled exception in PID 0 (bootstrap) means userspace died before init ran; the
-# kernel reports that as a register dump, not as a "KERNEL PANIC" line.
-RE_FATAL='KERNEL PANIC|Double fault|panicked at src/relibc/redox-rt|failed to populate fds|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
+# An unhandled exception in PID 0 (bootstrap/initfs) means userspace died before init ran;
+# the kernel reports that as a register dump, not as a "KERNEL PANIC" line. A Rust panic in
+# that process aborts with `ud2`, so the dump follows an invalid-opcode exception. A daemon
+# that crashes the same way is not fatal, which is why the dying process name is matched.
+RE_FATAL='KERNEL PANIC|Double fault|panicked at src/(exec|initfs)\.rs|EXCEPTION RAISED.*NAME \[?(initfs|bootstrap)\]?|failed to populate fds|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
 # Reported as warnings (bounded), never fatal on their own.
 RE_WARN='panicked at|[^[:alnum:]_](error|failed|failure)[^[:alnum:]_]'
 
 NAME="" ISO="" DISK="" EXTRA_DISK="" ATTACH="nvme" TIMEOUT=900 STALL=300 MEMORY=4096
-OUTDIR="./qemu-out" ANALYZE="" QEMU_BIN="${QEMU_BIN:-qemu-system-x86_64}"
+OUTDIR="./qemu-out" ANALYZE="" QEMU_BIN="${QEMU_BIN:-qemu-system-x86_64}" MAX_SERIAL_MB=64
 
 die() { echo "::error::qemu-boot-test: $*" >&2; exit 12; }
 
@@ -66,6 +71,7 @@ while (($#)); do
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --stall) STALL="$2"; shift 2 ;;
     --memory) MEMORY="$2"; shift 2 ;;
+    --max-serial-mb) MAX_SERIAL_MB="$2"; shift 2 ;;
     --outdir) OUTDIR="$2"; shift 2 ;;
     --analyze) ANALYZE="$2"; shift 2 ;;
     *) die "unknown argument: $1" ;;
@@ -288,7 +294,12 @@ while ((SECONDS - START < TIMEOUT)); do
     break
   fi
   SIZE="$(stat -c %s "$SERIAL" 2>/dev/null || echo 0)"
-  if [[ "$SIZE" != "$LAST_SIZE" ]]; then LAST_SIZE="$SIZE"; LAST_GROWTH=$SECONDS; fi
+  if ((SIZE != LAST_SIZE)); then LAST_SIZE="$SIZE"; LAST_GROWTH=$SECONDS; fi
+  if ((SIZE > MAX_SERIAL_MB * 1024 * 1024)); then
+    STATUS="serial-overflow"; RC=15
+    REASON="serial log exceeded ${MAX_SERIAL_MB}MB after stage '$LAST_STAGE'"
+    break
+  fi
   if ((SECONDS - LAST_GROWTH > STALL)); then STATUS="hung"; RC=14; REASON="no serial output for ${STALL}s after stage '$LAST_STAGE'"; break; fi
 done
 ELAPSED=$((SECONDS - START))

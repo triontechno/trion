@@ -37,6 +37,7 @@ expect_rc "good boot passes" 0 "$BOOT" --analyze "$FIX/good-boot.log"
 expect_rc "kernel evidence implies firmware (inferred)" 0 "$BOOT" --analyze "$FIX/good-boot-no-firmware-marker.log"
 expect_grep "inferred firmware is labelled as such" 'firmware=inferred' "$WORK/out.txt"
 expect_rc "userspace daemon panic is a warning, not a failure" 0 "$BOOT" --analyze "$FIX/good-with-userspace-warning.log"
+expect_rc "a daemon that faults is a warning, not a failure" 0 "$BOOT" --analyze "$FIX/good-with-userspace-exception.log"
 expect_rc "kernel panic is fatal" 11 "$BOOT" --analyze "$FIX/kernel-panic.log"
 expect_rc "init startup failure is fatal" 11 "$BOOT" --analyze "$FIX/init-failure.log"
 expect_rc "UEFI shell (no bootable image) is fatal" 11 "$BOOT" --analyze "$FIX/firmware-no-boot.log"
@@ -47,6 +48,12 @@ expect_no_grep "fatal reason has no raw escape bytes" "$(printf '\033')" "$WORK/
 expect_rc "a failed first entry followed by a working entry is not fatal" 0 "$BOOT" --analyze "$FIX/firmware-fallthrough-good.log"
 expect_rc "getty that cannot start login is fatal, not a prompt" 11 "$BOOT" --analyze "$FIX/getty-login-missing.log"
 expect_rc "kernel reached but no operational state is not a pass" 10 "$BOOT" --analyze "$FIX/stalled-after-kernel.log"
+# A bootstrap panic aborts with `ud2`, so the kernel reports an invalid-opcode exception
+# in PID 0 and keeps dumping it: the run must end as a fatal failure, not a 900s timeout.
+expect_rc "userspace panic before init is fatal" 11 "$BOOT" --analyze "$FIX/userspace-panic.log"
+expect_grep "userspace panic is quoted as the reason" 'fatal: panicked at src/exec\.rs' "$WORK/out.txt"
+expect_rc "a userspace exception in PID 0 is fatal" 11 "$BOOT" --analyze "$FIX/userspace-exception.log"
+expect_grep "the exception names the dying process" 'fatal: .*NAME initfs' "$WORK/out.txt"
 expect_rc "empty console is not a pass" 10 "$BOOT" --analyze "$FIX/empty.log"
 expect_rc "login prompt before the kernel banner is not a pass" 10 "$BOOT" --analyze "$FIX/prompt-before-kernel.log"
 
@@ -65,6 +72,8 @@ case "${FAKE_SCENARIO:?}" in
         emit 'bootstrap: starting initfs scheme\r\n'; sleep 1; emit 'redox login: '; sleep 60 ;;
   panic) emit 'Redox OS starting...\r\nKERNEL PANIC: boom\r\n'; sleep 60 ;;
   hang) emit 'Redox OS starting...\r\n'; sleep 60 ;;
+  # A boot stuck re-dumping a fault fills the disk; the harness must cap the log.
+  overflow) emit 'Redox OS starting...\r\n'; emit "$(head -c 2097152 /dev/zero | tr '\0' 'x')"; sleep 60 ;;
   exit) emit 'Redox OS starting...\r\n'; sleep 1; exit 3 ;;
   silent) sleep 60 ;;
 esac
@@ -83,6 +92,8 @@ expect_rc "harness: timeout reports stage missing" 10 run_harness hang --timeout
 expect_grep "harness: timeout names the last stage" 'last stage reached: (firmware|kernel)' "$WORK/out.txt"
 expect_rc "harness: early QEMU exit detected" 13 run_harness exit --timeout 30
 expect_rc "harness: silent console declared hung" 14 run_harness silent --timeout 40 --stall 5
+expect_rc "harness: runaway serial log is capped" 15 run_harness overflow --timeout 30 --max-serial-mb 1
+expect_grep "harness: overflow is reported" 'serial log exceeded 1MB' "$WORK/out.txt"
 expect_grep "harness: result.json written" '"status":"pass"' "$WORK/out-pass/result.json"
 expect_rc "harness: refuses to run without an image" 12 env QEMU_BIN="$FAKEBIN/fake-qemu" OVMF_DIRS="$WORK/ovmf" "$BOOT" --name x --iso "$WORK/none.img"
 
@@ -312,6 +323,44 @@ PY
 }
 expect_rc "package cache restore and save path lists are identical" 0 cache_paths_check
 
+# Compiled-package reuse is the default: the newest compatible run seeds every build, and
+# a run that only assembles images republishes the set it reused, so the chain never falls
+# back to an older compile and no run id is needed for ordinary pull requests.
+seed_publish_check() {
+  python3 - "$SCRIPTS/../workflows/lex-iso-builder.yml" <<'PY'
+import sys
+
+workflow = open(sys.argv[1]).read()
+problems = []
+
+def step(name):
+    try:
+        return workflow.split(f"- name: {name}", 1)[1].split("- name: ", 1)[0]
+    except IndexError:
+        problems.append(f"workflow has no step named {name!r}")
+        return ""
+
+pack = step("Package compiled packages and toolchain")
+if "steps.reuse.outputs.mode == 'iso'" not in pack:
+    problems.append("an assembled (mode=iso) run does not republish its package set")
+if "check-state" not in pack:
+    problems.append("the package set is published without verifying its state manifest")
+
+preserve = step("Preserve compiled packages")
+if "package-compiled.outcome == 'success'" not in preserve:
+    problems.append("compiled packages are not preserved from the packaging step")
+
+select = step("Select earlier run to reuse")
+if "ci-select-seed.sh" not in select:
+    problems.append("the run does not select a seed automatically")
+
+if problems:
+    print("; ".join(problems))
+    sys.exit(1)
+PY
+}
+expect_rc "assembled runs republish the package set they reused" 0 seed_publish_check
+
 echo "== kernel/userspace ABI"
 ROOT="$(cd "$SCRIPTS/../.." && pwd)"
 RT_SRC="$ROOT/src/relibc/redox-rt/src"
@@ -333,6 +382,38 @@ else
   else
     bad "vendored redox-rt still issues dropped syscalls: $dropped"
   fi
+
+  # The kernel implements F_GETFL/F_SETFL/F_GET_SCHEMEID and answers every other fcntl
+  # command with EINVAL; F_DUPFD must go through SYS_DUP_INTO and FD_CLOEXEC is tracked
+  # in the userspace descriptor table. Sending either one to the kernel killed bootstrap
+  # before userspace started ("failed to open proc scheme socket").
+  fcntl_abi_check() {
+    python3 - "$RT_SRC/sys.rs" <<'PY'
+import re, sys
+
+source = open(sys.argv[1]).read()
+body = source.split("pub fn fcntl(", 1)[1].split("\n}\n", 1)[0]
+start = body.index("if cmd == syscall::F_DUPFD")
+dupfd = body[start:body.index("if cmd == syscall::F_GETFD")]
+problems = []
+if "SYS_DUP_INTO" not in dupfd:
+    problems.append("F_DUPFD does not duplicate through SYS_DUP_INTO")
+if "syscall3(syscall::SYS_FCNTL" in dupfd:
+    problems.append("F_DUPFD is still sent to the kernel as SYS_FCNTL")
+if "add_posix_at_least" not in dupfd:
+    problems.append("F_DUPFD ignores its minimum descriptor argument")
+setfd = body[body.index("if cmd == syscall::F_SETFD"):]
+setfd = setfd.split("return Ok(0);", 1)[0]
+if "syscall3(syscall::SYS_FCNTL" in setfd:
+    problems.append("F_SETFD is still sent to the kernel as SYS_FCNTL")
+if not re.search(r"syscall::syscall3\(syscall::SYS_FCNTL, fd, cmd, arg\)", body):
+    problems.append("the pass-through fcntl command is missing")
+if problems:
+    print("; ".join(problems))
+    sys.exit(1)
+PY
+  }
+  expect_rc "fcntl only sends the kernel commands it implements" 0 fcntl_abi_check
 fi
 
 echo "== smart logging"

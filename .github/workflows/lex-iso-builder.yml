@@ -366,13 +366,20 @@ jobs:
       # Zip-based artifacts drop permissions and symlinks, so compiled state is packed as
       # tar.zst. Publish the public verification key and state manifest with the packages;
       # keep the private signing key only in the restricted Actions cache, never in artifacts.
+      # A run that only assembled images from a frozen package set republishes that set, so
+      # the newest run is always a usable seed and reuse never falls back to an older compile.
       - name: Package compiled packages and toolchain
         id: package-compiled
-        if: ${{ steps.compile.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.reuse.outputs.mode == 'iso') }}
         shell: bash
+        env:
+          MODE: ${{ steps.reuse.outputs.mode }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
+          if [[ "$MODE" == iso ]]; then
+            REQUIRE_SIGNING_PRIVATE_KEY=0 .github/scripts/ci-pkg-cache.sh check-state
+          fi
           mkdir -p compiled-out
           LIST="$(mktemp)"
           {
@@ -383,10 +390,17 @@ jobs:
               -path '*/target/*' -print0
           } > "$LIST"
           ci_run "pack compiled packages" tar -I 'zstdmt -3' --null -T "$LIST" -cf compiled-out/lex-compiled-packages.tar.zst
-          ci_run "pack toolchain prefix" tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
           rm -f "$LIST"
           .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-compiled-packages.tar.zst
-          .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-toolchain-prefix.tar.zst
+          toolchain=0
+          # A compile run owns the prefix it just built. An assembled run reuses the
+          # seed's published prefix, so repacking 1GB there would buy nothing.
+          if [[ "$MODE" != iso && -d build/prefix ]]; then
+            ci_run "pack toolchain prefix" tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
+            .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-toolchain-prefix.tar.zst
+            toolchain=1
+          fi
+          echo "toolchain=$toolchain" >>"$GITHUB_OUTPUT"
 
       - name: Preserve compiled packages
         if: ${{ steps.package-compiled.outcome == 'success' }}
@@ -399,7 +413,7 @@ jobs:
           retention-days: 30
 
       - name: Preserve toolchain prefix
-        if: ${{ steps.package-compiled.outcome == 'success' }}
+        if: ${{ steps.package-compiled.outputs.toolchain == '1' }}
         uses: actions/upload-artifact@v4
         with:
           name: lex-toolchain-prefix
