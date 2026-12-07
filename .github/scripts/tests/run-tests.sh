@@ -452,5 +452,19 @@ expect_grep "heartbeat advances when another recipe completes" 'recipes 2/2 comp
 expect_grep "heartbeat names the last completed recipe" 'last completed: alpha' "$WORK/progress.txt"
 
 echo
+echo "== TRION capability schema agreement (capd publisher vs cap-check validator)"
+# trion-cap-check panics (invalid opcode) at boot when a report header differs from what
+# trion-capd publishes, which the UEFI gate then reports as a failed service. Keep them in step.
+for header in TRION-CAPABILITIES TRION-ADAPTIVE-POLICY TRION-HARDWARE-EVIDENCE; do
+  published=""
+  for src in "$SCRIPTS/../../src/base/trion-capd/src/main.rs" "$SCRIPTS/../../ternary/platform/src/lib.rs"; do
+    v="$(grep -oE "\"$header [0-9]+" "$src" | head -n 1 | grep -oE '[0-9]+$' || true)"
+    [[ -n "$v" ]] && published="$v"
+  done
+  checked="$(grep -oE "starts_with\(\"$header [0-9]+" "$SCRIPTS/../../src/base/trion-cap-check/src/main.rs" | grep -oE '[0-9]+$' || true)"
+  if [[ -n "$published" && "$published" == "$checked" ]]; then ok "$header schema version $published agrees"; else bad "$header schema mismatch (published=${published:-none} checked=${checked:-none})"; fi
+done
+
+echo
 echo "passed: $PASS  failed: $FAIL"
 ((FAIL == 0))

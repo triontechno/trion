@@ -77,17 +77,19 @@ fn main() {
     let hardware = fs::read_to_string("/scheme/trion/hardware-evidence")
         .expect("trion-cap-check: cannot read hardware evidence");
     assert!(
-        hardware.starts_with("TRION-HARDWARE-EVIDENCE 2\n"),
+        hardware.starts_with("TRION-HARDWARE-EVIDENCE 3\n"),
         "trion-cap-check: unsupported hardware-evidence schema"
     );
-    for (available_key, count_key, attempts_key) in [
+    for (available_key, complete_key, count_key, attempts_key) in [
         (
             "pci_scheme_available=",
+            "pci_inventory_complete=",
             "pci_function_entries=",
             "pci_inventory_attempts=",
         ),
         (
             "acpi_symbols_available=",
+            "acpi_inventory_complete=",
             "acpi_symbol_entries=",
             "acpi_inventory_attempts=",
         ),
@@ -95,6 +97,9 @@ fn main() {
         let available = required_field(&hardware, available_key)
             .parse::<bool>()
             .expect("trion-cap-check: invalid hardware scheme availability flag");
+        let complete = required_field(&hardware, complete_key)
+            .parse::<bool>()
+            .expect("trion-cap-check: invalid inventory completeness flag");
         let count = required_field(&hardware, count_key)
             .parse::<usize>()
             .expect("trion-cap-check: invalid hardware inventory count");
@@ -102,6 +107,10 @@ fn main() {
             .parse::<usize>()
             .expect("trion-cap-check: invalid inventory retry count");
         assert!((1..=50).contains(&attempts));
+        assert!(
+            available || !complete,
+            "trion-cap-check: inventory marked complete while scheme is unavailable"
+        );
         assert!(
             available || count == 0,
             "trion-cap-check: inventory entries reported while scheme is unavailable"
