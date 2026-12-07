@@ -140,7 +140,7 @@ pub fn generate_html_pkg(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{name} - Lex OS Package</title>
+    <title>{name} - Redox OS Package</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -252,12 +252,12 @@ pub fn generate_html_index(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lex Package Repository</title>
+    <title>Redox Package Repository</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <header class="index-header">
-        <h1>Lex OS Package Repository</h1>
+        <h1>Redox OS Package Repository</h1>
         <p class="description">Repository for <code>{target}</code></p>
         <p><a href="files.html">Search files in this Repository</a></p>
     </header>

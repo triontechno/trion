@@ -217,7 +217,7 @@ pub fn fetch(recipe: &CookRecipe, check_source: bool, logger: &PtyOut) -> Result
                 // Create source.tmp
                 let source_dir_tmp = recipe_dir.join("source.tmp");
 
-                // Large treeless clones (notably Lex LLVM) can be cut off by
+                // Large treeless clones (notably Redox LLVM) can be cut off by
                 // transient transport errors. Retry from a clean directory before
                 // falling back to the RedoxFS submodule workaround below.
                 const CLONE_ATTEMPTS: u32 = 3;
@@ -267,7 +267,7 @@ pub fn fetch(recipe: &CookRecipe, check_source: bool, logger: &PtyOut) -> Result
                     }
                     // TODO: RedoxFS has a race condition problem with `--recursive` and running in multi CPU.
                     //       It is appear that running the submodule update separately fixes it. Remove this when
-                    //       `git clone https://gitlab.redox-os.org/redox-os/relibc --recursive` proven to work in Lex OS.
+                    //       `git clone https://gitlab.redox-os.org/redox-os/relibc --recursive` proven to work in Redox OS.
                     let mut cmds = vec!["update", "--init"];
                     if shallow_clone {
                         cmds.push("--filter=tree:0");
