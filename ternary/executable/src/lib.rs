@@ -388,8 +388,8 @@ mod tests {
 
     #[test]
     fn selects_bundle_executable_without_path_traversal() {
-        let plist = br#"<plist><dict><key>CFBundleExecutable</key><string>Trion</string></dict></plist>"#;
-        assert_eq!(select_app_executable(plist, &["Resources", "Trion"]).unwrap(), "Trion");
+        let plist = br#"<plist><dict><key>CFBundleExecutable</key><string>Lex</string></dict></plist>"#;
+        assert_eq!(select_app_executable(plist, &["Resources", "Lex"]).unwrap(), "Lex");
         let bad = br#"<plist><dict><key>CFBundleExecutable</key><string>../Trion</string></dict></plist>"#;
         assert!(select_app_executable(bad, &["../Trion"]).is_err());
     }

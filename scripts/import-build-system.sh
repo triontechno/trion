@@ -11,7 +11,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 if ! command -v git >/dev/null 2>&1; then
-  echo "git is required to vendor the Redox build system." >&2
+  echo "git is required to vendor the Lex build system." >&2
   exit 1
 fi
 
@@ -42,7 +42,7 @@ if [[ ! -f "$DEST/Cargo.toml" ]]; then
 fi
 
 # The upstream crate uses src/ paths in explicit target declarations.
-# In TRION, that crate source is deliberately located at build/code/.
+# In LEX, that crate source is deliberately located at build/code/.
 sed -i 's#src/#code/#g' "$DEST/Cargo.toml"
 
 cat > "$DEST/UPSTREAM.lock" <<EOF

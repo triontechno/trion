@@ -34,6 +34,7 @@ BOOT="$SCRIPTS/qemu-boot-test.sh"
 
 echo "== boot-stage analyser"
 expect_rc "good boot passes" 0 "$BOOT" --analyze "$FIX/good-boot.log"
+expect_rc "good boot passes with the Lex banner" 0 "$BOOT" --analyze "$FIX/good-boot-lex-banner.log"
 expect_rc "kernel evidence implies firmware (inferred)" 0 "$BOOT" --analyze "$FIX/good-boot-no-firmware-marker.log"
 expect_grep "inferred firmware is labelled as such" 'firmware=inferred' "$WORK/out.txt"
 expect_rc "userspace daemon panic is a warning, not a failure" 0 "$BOOT" --analyze "$FIX/good-with-userspace-warning.log"

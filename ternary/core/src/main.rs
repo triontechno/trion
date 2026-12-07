@@ -6,7 +6,7 @@ use trion_ternary::{
 };
 
 fn usage() {
-    eprintln!("Trion balanced-ternary tool");
+    eprintln!("Lex balanced-ternary tool");
     eprintln!("Usage:");
     eprintln!("  trion-ternary from-decimal <integer>");
     eprintln!("  trion-ternary to-decimal <balanced-ternary>");

@@ -1,14 +1,14 @@
-# TRION — Phase 6: UI / UX / UC
+# LEX — Phase 6: UI / UX / UC
 
 **Position:** Final project phase  
 **Status:** Planned; not implemented  
 **Preceded by:** Phases 1–5, including completion and validation of Phase 2
 
-Phase 6 is the final phase of the TRION OS project roadmap. It is not a stage of Phase 2.
+Phase 6 is the final phase of the LEX OS project roadmap. It is not a stage of Phase 2.
 
 ## 1. Purpose
 
-Deliver the complete user-facing TRION OS experience: interface, interaction design, usability, and UC work. The exact expansion and scope of "UC" must be confirmed in product requirements before implementation; this document preserves the user's term without guessing its meaning.
+Deliver the complete user-facing LEX OS experience: interface, interaction design, usability, and UC work. The exact expansion and scope of "UC" must be confirmed in product requirements before implementation; this document preserves the user's term without guessing its meaning.
 
 ## 2. Dependency
 
@@ -16,7 +16,7 @@ Phase 6 follows completion of the preceding OS engineering work. User-facing flo
 
 ## 3. Planned scope
 
-- Define TRION's overall desktop and system interaction model.
+- Define LEX's overall desktop and system interaction model.
 - Design and implement the desktop shell and core system surfaces.
 - Establish consistent visual language, navigation, accessibility, responsiveness, and interaction patterns.
 - Integrate application discovery, launching, file associations, and executable compatibility diagnostics.

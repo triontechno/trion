@@ -1,21 +1,21 @@
-# TRION OS — Cross-Platform Strengths and Corrected Trade-offs
+# LEX OS — Cross-Platform Strengths and Corrected Trade-offs
 
 **Status:** Product and architecture requirements derived from the supplied comparison  
 **Source:** User-provided macOS 27 Golden Gate vs. Windows 11 Version 26H2 comparison, received 2026-11-25.
 
-This document translates the supplied comparison into TRION requirements. It does not independently certify release dates, market statistics, benchmarks or feature availability. Verify claims before relying on them for implementation decisions.
+This document translates the supplied comparison into LEX requirements. It does not independently certify release dates, market statistics, benchmarks or feature availability. Verify claims before relying on them for implementation decisions.
 
 ## 1. Product rule
 
-TRION will not clone macOS or Windows and will not become a catalogue of copied features. It will adopt the strongest user outcomes from both platforms, implement them through TRION's own architecture, and correct recurring trade-offs.
+LEX will not clone macOS or Windows and will not become a catalogue of copied features. It will adopt the strongest user outcomes from both platforms, implement them through LEX's own architecture, and correct recurring trade-offs.
 
 **Target:** macOS-level integration and polish combined with Windows-level breadth, control, compatibility, gaming and hardware freedom—without avoidable advertising, bloat, fragmentation, forced cloud dependence or inconsistent UX.
 
-All requirements remain subject to TRION's adaptive binary/ternary architecture, correctness-first policy, explicit boundaries, conservative capability detection and measured benefits.
+All requirements remain subject to LEX's adaptive binary/ternary architecture, correctness-first policy, explicit boundaries, conservative capability detection and measured benefits.
 
 ## 2. Strengths to adopt
 
-| Area | macOS strength in source | Windows strength in source | TRION requirement |
+| Area | macOS strength in source | Windows strength in source | LEX requirement |
 |---|---|---|---|
 | Hardware/software | Tight vertical integration | Broad OEM and component choice | Cohesive hardware abstraction with certified reference profiles, while keeping hardware replaceable and vendor-neutral |
 | Gaming/graphics | Strong native graphics on supported hardware | Broad game catalogue, DirectX, discrete GPU choice and anti-cheat support | First-class graphics APIs, GPU drivers, game runtime compatibility, controller/audio support and low-latency scheduling |
@@ -33,7 +33,7 @@ All requirements remain subject to TRION's adaptive binary/ternary architecture,
 
 ## 3. Weaknesses to correct—not reproduce
 
-| Observed weakness | TRION correction | Acceptance condition |
+| Observed weakness | LEX correction | Acceptance condition |
 |---|---|---|
 | Vendor-locked hardware and limited upgrades | Hardware abstraction, modular components and documented drivers | No single-OEM dependency; hardware support reported honestly |
 | Narrow game/app compatibility | Broad native ABI and compatibility strategy; graphics APIs | Per-app status explicit; no anti-cheat claims without trusted driver support |
@@ -67,7 +67,7 @@ All requirements remain subject to TRION's adaptive binary/ternary architecture,
 - **Phase 4 — Application and gaming ecosystem:** graphics, native SDK/apps, compatibility runtimes, developer tools, distribution, peripherals and device protocols.
 - **Phase 5 — Intelligent and connected OS:** local-first AI, search/actions, automation, continuity and privacy controls.
 - **Phase 6 — Desktop experience:** shell, window manager, file manager UX, launcher, settings, notifications, accessibility, theming and final interaction design.
-- **Phase 7 — TRION Native AI:** TRION-owned OS-level assistant, local inference runtime, model lifecycle, permissioned system actions, local context and bounded automation; no TRION-operated AI servers in the initial architecture.
+- **Phase 7 — LEX Native AI:** TRION-owned OS-level assistant, local inference runtime, model lifecycle, permissioned system actions, local context and bounded automation; no TRION-operated AI servers in the initial architecture.
 
 ## 6. Guardrails
 
@@ -84,4 +84,4 @@ All requirements remain subject to TRION's adaptive binary/ternary architecture,
 
 The supplied comparison is a feature-discovery source, not a benchmark authority. Reproduce claimed performance or compatibility advantages on documented hardware before adopting them. Record workload, configuration, variance, resource use and failure modes.
 
-Every feature proposal must identify the user problem, platform strength/weakness addressed, TRION mechanism, security/privacy/accessibility impact, dependencies, phase owner, measurable acceptance criteria and fallback behavior.
+Every feature proposal must identify the user problem, platform strength/weakness addressed, LEX mechanism, security/privacy/accessibility impact, dependencies, phase owner, measurable acceptance criteria and fallback behavior.

@@ -62,7 +62,7 @@ fn validate_arguments(args: &[String], env: &[String]) -> Result<(), Error> {
 }
 
 /// Prepare the original application through one format-neutral dispatch path.
-/// This library returns a plan; actual native process creation is wired through Redox relibc.
+/// This library returns a plan; actual native process creation is wired through Lex relibc.
 pub fn prepare_application(
     input: ApplicationInput,
     arguments: &[String],
@@ -98,7 +98,7 @@ pub fn prepare_application(
         }
     };
     let mut blockers = vec![
-        "this library returns a load plan; actual process creation uses the Redox execve/posix_spawn path",
+        "this library returns a load plan; actual process creation uses the Lex execve/posix_spawn path",
         "the freestanding native profiles do not provide standard Windows or macOS process ABI and API services",
     ];
     if !arguments.is_empty() || !environment.is_empty() {
@@ -129,7 +129,7 @@ pub fn prepare_application(
 
 
 /// Optional backend contract for integrations which own their process lifecycle.
-/// Production Redox native execution is wired through relibc's standard exec path,
+/// Production Lex native execution is wired through relibc's standard exec path,
 /// rather than through this portable planning crate.
 pub trait GuestExecutionBackend {
     type Handle;
@@ -156,7 +156,7 @@ pub fn launch_with_backend<B: GuestExecutionBackend>(
 
 
 /// Development execution backend for the bounded instruction subset. It is
-/// useful for deterministic bring-up, but is not a substitute for Redox native
+/// useful for deterministic bring-up, but is not a substitute for Lex native
 /// execution or the Stage I/J platform runtimes.
 pub struct InterpretedBackend<B> {
     pub syscall_broker: B,

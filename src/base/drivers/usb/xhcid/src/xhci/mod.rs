@@ -1,6 +1,6 @@
 //! The eXtensible Host Controller Interface (XHCI) Module
 //!
-//! This module implements the XHCI functionality of Redox's USB driver daemon.
+//! This module implements the XHCI functionality of Lex's USB driver daemon.
 //!
 //! XHCI is a standard for the USB Host Controller interface specified by Intel that provides a
 //! common register interface for systems to use to interact with the Universal Serial Bus (USB)

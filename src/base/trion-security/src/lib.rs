@@ -1,7 +1,7 @@
-//! Testable, fail-closed capability policy primitives for TRION services.
+//! Testable, fail-closed capability policy primitives for LEX services.
 //!
 //! This crate models authorization decisions. It does not itself enforce access
-//! control in Redox schemes; callers must invoke the policy at each privileged
+//! control in Lex schemes; callers must invoke the policy at each privileged
 //! operation and bind principals to trusted kernel/service identity.
 
 use std::collections::VecDeque;

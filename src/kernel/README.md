@@ -1,6 +1,6 @@
 # Kernel
 
-Redox OS Microkernel
+Lex OS Microkernel
 
 [![docs](https://img.shields.io/badge/docs-master-blue.svg)](https://docs.rs/redox_syscall/latest/syscall/)
 [![SLOCs counter](https://tokei.rs/b1/github/redox-os/kernel?category=code)](https://github.com/XAMPPRocky/tokei)
@@ -65,13 +65,13 @@ To learn how to contribute to this system component you need to read the followi
 
 ## Development
 
-To learn how to do development with this system component inside the Redox build system you need to read the [Build System](https://doc.redox-os.org/book/build-system-reference.html) and [Coding and Building](https://doc.redox-os.org/book/coding-and-building.html) pages.
+To learn how to do development with this system component inside the Lex build system you need to read the [Build System](https://doc.redox-os.org/book/build-system-reference.html) and [Coding and Building](https://doc.redox-os.org/book/coding-and-building.html) pages.
 
 ### How To Build
 
-To build this system component you need to download the Redox build system, you can learn how to do it on the [Building Redox](https://doc.redox-os.org/book/podman-build.html) page.
+To build this system component you need to download the Lex build system, you can learn how to do it on the [Building Lex](https://doc.redox-os.org/book/podman-build.html) page.
 
-This is necessary because they only work with cross-compilation to a Redox virtual machine, but you can do some testing from Linux.
+This is necessary because they only work with cross-compilation to a Lex virtual machine, but you can do some testing from Linux.
 
 ## Funding - _Unix-style Signals and Process Management_
 

@@ -281,7 +281,7 @@ impl<'a> Scheme<'a> {
             return Err(Error::new(ENOTDIR));
         }
 
-        // Unlike on Linux, which allows directories to be opened without O_DIRECTORY, Redox has no
+        // Unlike on Linux, which allows directories to be opened without O_DIRECTORY, Lex has no
         // getdents(2) syscall, and thus it adds the additional restriction that directories have
         // to be opened with O_DIRECTORY, if they aren't opened with O_STAT to check whether it's a
         // directory.

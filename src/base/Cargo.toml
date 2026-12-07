@@ -78,7 +78,7 @@ members = [
 # Bootstrap needs it's own profile configuration
 exclude = ["bootstrap"]
 
-# Low-level Redox OS crates should be kept in sync using workspace dependencies
+# Low-level Lex OS crates should be kept in sync using workspace dependencies
 # Remember to also update bootstrap dependencies, those are not in the workspace
 [workspace.dependencies]
 acpi =  { git = "https://gitlab.redox-os.org/redox-os/acpi.git", branch = "redox-6.x" }

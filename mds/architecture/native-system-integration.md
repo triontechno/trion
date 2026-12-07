@@ -1,4 +1,4 @@
-# TRION Version 1 Native System Integration
+# LEX Version 1 Native System Integration
 
 **Implementation status: source integration delivered; validation deferred.**
 
@@ -26,7 +26,7 @@ The initfs is built by src/base/Makefile from INITFS_BINS, INITFS_DRIVERS_BINS, 
 The early-boot ordering is:
 
 1. The init service manager starts early runtime, input, graphics and storage services.
-2. 40_drivers.target waits weakly for the hardware manager, initfs PCI spawner, TRION capability daemon and its one-shot checker.
+2. 40_drivers.target waits weakly for the hardware manager, initfs PCI spawner, LEX capability daemon and its one-shot checker.
 3. 50_rootfs.service follows 40_drivers.target through a weak dependency and mounts the system root.
 4. Native user applications and their runtime libraries are supplied by the mounted system root, not by treating initfs as a complete application root.
 
@@ -36,7 +36,7 @@ Weak dependencies are intentional for optional hardware and inventory services: 
 
 Service units may opt into bounded supervision with restart_on_failure, max_restarts and restart_delay_ms. The init manager caps restart attempts at 10 and delay at 30 seconds. The policy covers failures before readiness and unsuccessful exits after readiness.
 
-Long-running opted-in services are tracked by PID in the scheduler. PID 1's central waitpid loop is the sole child reaper and forwards the PID/status to the scheduler. A failed service is restarted only while its finite budget remains; a successful exit is not restarted. The hardware manager and TRION capability daemon opt in with three retries. Other units retain no-restart defaults.
+Long-running opted-in services are tracked by PID in the scheduler. PID 1's central waitpid loop is the sole child reaper and forwards the PID/status to the scheduler. A failed service is restarted only while its finite budget remains; a successful exit is not restarted. The hardware manager and LEX capability daemon opt in with three retries. Other units retain no-restart defaults.
 
 Readiness handling for notify and scheme services remains synchronous. Failed readiness, namespace lookup or scheme registration kills and reaps the child before a retry. Scheme registration errors are returned and logged instead of being hidden by an unconditional panic.
 
@@ -51,17 +51,17 @@ The native application contract is defined in mds/architecture/native-applicatio
 - Native process wait/exit, descriptor and IPC interfaces.
 - Native time and mediated device descriptors.
 
-The kernel syscall ABI remains the Redox ABI. Stage J does not renumber syscalls, reinterpret Linux syscall numbers, or add foreign ABI translation. Supported native ELF architecture profiles are x86, x86-64, AArch64 and RISC-V64. PE32+/Mach-O64 remain restricted x86-64 freestanding launch profiles.
+The kernel syscall ABI remains the Lex ABI. Stage J does not renumber syscalls, reinterpret Linux syscall numbers, or add foreign ABI translation. Supported native ELF architecture profiles are x86, x86-64, AArch64 and RISC-V64. PE32+/Mach-O64 remain restricted x86-64 freestanding launch profiles.
 
 ## 5. Hardware and device boundary
 
-Native services access hardware through existing Redox device and scheme interfaces. The TRION capability service reports platform facts and adaptive runtime policy; it is not a hardware abstraction replacement and does not grant applications direct MMIO or DMA authority.
+Native services access hardware through existing Lex device and scheme interfaces. The LEX capability service reports platform facts and adaptive runtime policy; it is not a hardware abstraction replacement and does not grant applications direct MMIO or DMA authority.
 
 MMIO register layouts, DMA descriptors, driver ABIs, syscall structures, network frames and persistent formats remain binary. Packed ternary memory remains a logical representation backed by ordinary binary memory. No physical ternary RAM, ternary CPU execution or ternary peripheral is assumed.
 
 ## 6. Security and resource lifecycle
 
-- Ordinary native ELF processes use existing native Redox namespace and descriptor authority.
+- Ordinary native ELF processes use existing native Lex namespace and descriptor authority.
 - The restricted Stage H guest policy is activated only by a trusted supervisor's explicit guest launch path.
 - Guest syscall filtering, delegated descriptor rights, memory/descriptor/CPU quotas, cancellation, crash reporting and revocation remain kernel-enforced.
 - Guest policy is not silently applied to ordinary native ELF applications.
@@ -69,7 +69,7 @@ MMIO register layouts, DMA descriptors, driver ABIs, syscall structures, network
 - PID 1 continuously reaps children, tolerates interrupted/transient wait errors, and forwards supervised failures to the bounded restart scheduler.
 - Failed native image preparation returns before the new image becomes active.
 
-Ordinary native processes continue under existing Redox kernel resource policy; this integration does not claim universal process quotas.
+Ordinary native processes continue under existing Lex kernel resource policy; this integration does not claim universal process quotas.
 
 ## 7. Explicit non-goals
 

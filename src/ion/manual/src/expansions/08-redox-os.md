@@ -1,4 +1,4 @@
-## Redox OS
+## Lex OS
 
 ### File scheme
 
@@ -8,7 +8,7 @@ The file scheme has the prefix "file:".
 A path staring with the prefix "file:" is same as giving an absolute path 
 which starts with "/" on a Linux system for example.
 
-The following command on Redox Os
+The following command on Lex Os
 
 ```sh
 ls file:home/user/*.txt

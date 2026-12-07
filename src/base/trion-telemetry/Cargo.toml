@@ -1,6 +1,6 @@
 [package]
 name = "trion-telemetry"
-description = "TRION resource telemetry contracts and bounded sample windows"
+description = "LEX resource telemetry contracts and bounded sample windows"
 version = "0.1.0"
 edition = "2021"
 

@@ -233,7 +233,7 @@ impl Call for &[usize] {
         flags: CallFlags,
         metadata: &[u64],
     ) -> Result<usize> {
-        // align_of::<usize>() is >= 4 on all architectures supported by Redox, whereas the kernel
+        // align_of::<usize>() is >= 4 on all architectures supported by Lex, whereas the kernel
         // currently only allows MULTIPLE_FDS2 calls to use at most 2.
         if self.len() > core::mem::align_of::<usize>() {
             return Err(crate::error::Error::new(crate::error::EINVAL));

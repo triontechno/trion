@@ -5,7 +5,7 @@ git = "https://gitlab.redox-os.org/redox-os/orbital.git"
 template = "custom"
 script = """
 DYNAMIC_INIT
-# Redox uses orbital's native protocol. The default wayland feature pulls in
+# Lex uses orbital's native protocol. The default wayland feature pulls in
 # smithay and xkbcommon, which are not in the desktop sysroot.
 cookbook_cargo --no-default-features
 """

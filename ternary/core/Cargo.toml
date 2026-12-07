@@ -2,7 +2,7 @@
 name = "trion-ternary"
 version = "0.1.0"
 edition = "2024"
-description = "Balanced-ternary arithmetic tools for Trion OS"
+description = "Balanced-ternary arithmetic tools for Lex OS"
 license = "MIT"
 
 [lib]

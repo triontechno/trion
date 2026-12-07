@@ -1,6 +1,6 @@
 # redoxer
 
-The tool used to build/run Rust programs (and C/C++ programs with zero dependencies) inside of a Redox VM, the Redox GitLab CI use a Docker image with `redoxer` pre-installed.
+The tool used to build/run Rust programs (and C/C++ programs with zero dependencies) inside of a Lex VM, the Lex GitLab CI use a Docker image with `redoxer` pre-installed.
 
 A pre-built Docker image can be found on [Docker Hub](https://hub.docker.com/r/redoxos/redoxer). Visit [the book for Continous Integration](https://doc.redox-os.org/book/ci.html) for more information.
 
@@ -55,13 +55,13 @@ redoxer toolchain [--update] [--url PATH]
 cargo install redoxer --locked
 ```
 
-- Install the Redox toolchain
+- Install the Lex toolchain
 
 ```sh
 redoxer toolchain
 ```
 
-- Update the Redox toolchain using prebuilt toolchain from existing Redox OS Repo
+- Update the Lex toolchain using prebuilt toolchain from existing Lex OS Repo
 
 ```sh
 make prefix
@@ -82,7 +82,7 @@ redoxer build
 ```
 
 
-- Run the Rust program on Redox
+- Run the Rust program on Lex
 
 ```sh
 redoxer run
@@ -110,7 +110,7 @@ redoxer exec echo hello
 + `*-unknown-freebsd`
 + `*-apple-darwin`
 
-This feature is mainly used for [Redox build system](https://gitlab.redox-os.org/redox-os/redox). For other than Linux and Redox, you must supply additional environments to the correct paths or binary name for GCC and Binutils. You can also use it to specify other compiler or different version of GCC. Here's an example for using the system default, which also being the default values:
+This feature is mainly used for [Lex build system](https://gitlab.redox-os.org/redox-os/redox). For other than Linux and Lex, you must supply additional environments to the correct paths or binary name for GCC and Binutils. You can also use it to specify other compiler or different version of GCC. Here's an example for using the system default, which also being the default values:
 
 ```sh
 export REDOXER_HOST_AR=gcc-ar

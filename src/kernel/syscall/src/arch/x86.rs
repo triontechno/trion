@@ -142,7 +142,7 @@ pub unsafe fn syscall6(
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct IntRegisters {
-    // TODO: Some of these don't get set by Redox yet. Should they?
+    // TODO: Some of these don't get set by Lex yet. Should they?
     pub ebp: usize,
     pub esi: usize,
     pub edi: usize,

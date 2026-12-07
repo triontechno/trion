@@ -1,6 +1,6 @@
 # trion-cap-check
 
-One-shot initfs integration test for the TRION capability service.
+One-shot initfs integration test for the LEX capability service.
 
 The service runs after `trion-capd` during `40_drivers.target`. It opens and validates:
 

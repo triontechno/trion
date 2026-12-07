@@ -245,7 +245,7 @@ unsafe fn invoke_with(
             ),
             Conduit::Smc => asm!(
                 // SMC #0. Use the architectural encoding because LLVM's
-                // assembler rejects the mnemonic when the Redox target does
+                // assembler rejects the mnemonic when the Lex target does
                 // not advertise the EL3 feature, even though an EL1 caller is
                 // explicitly allowed to trap into firmware through SMC.
                 ".inst 0xd4000003",

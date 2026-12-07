@@ -1,4 +1,4 @@
-# TRION Platform Integration
+# LEX Platform Integration
 
 This crate reports verified build-target facts and connects the shared adaptive representation policy to platform-facing runtime workloads.
 
@@ -10,7 +10,7 @@ This crate reports verified build-target facts and connects the shared adaptive 
 
 `run_adaptive_integer_probe(iterations)` runs a bounded binary integer workload and the equivalent balanced-ternary encode/decode workload, takes five interleaved samples of both, uses median elapsed costs, and checks that their checksums match, and only then calls the shared adaptive selector with those measured costs. The iteration count is capped at 100,000. The capability report is schema version 3.
 
-## Redox service
+## Lex service
 
 The `trion-capd` daemon publishes capability and runtime evidence through the read-only `/scheme/trion` scheme. The `trion-cap-check` initfs one-shot service reads all three endpoints during boot and validates their schema, measured policy data, and conservative hardware claims:
 
@@ -18,7 +18,7 @@ The `trion-capd` daemon publishes capability and runtime evidence through the re
 - `runtime-policy`
 - `hardware-evidence`
 
-The service uses the existing Redox SchemeSync ABI. PCI evidence is limited to scheme availability and enumerated function count; optional device features remain unprobed. See [Stage E](../../Phase%202%20Stage%20E.md).
+The service uses the existing Lex SchemeSync ABI. PCI evidence is limited to scheme availability and enumerated function count; optional device features remain unprobed. See [Stage E](../../Phase%202%20Stage%20E.md).
 
 ## Commands
 

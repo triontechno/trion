@@ -4,7 +4,7 @@
 
 ## Existing platform
 
-The repository already includes the Redox netstack service, a smoltcp-based TCP/IP stack, Ethernet device drivers and the netcfg scheme. TRION retains the upstream binary network interfaces and wire protocols.
+The repository already includes the Lex netstack service, a smoltcp-based TCP/IP stack, Ethernet device drivers and the netcfg scheme. LEX retains the upstream binary network interfaces and wire protocols.
 
 The current netstack dependency enables IPv4 and the TCP, UDP, ICMP and raw socket families. The current configuration surface includes interface address and MAC configuration, route management and an IPv4 DNS nameserver setting.
 

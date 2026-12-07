@@ -104,7 +104,7 @@ fn daemon(daemon: daemon::Daemon) -> ! {
         .expect("trion-capd: failed to process scheme requests");
 }
 
-/// Count a fully enumerated Redox scheme directory. A missing scheme and a
+/// Count a fully enumerated Lex scheme directory. A missing scheme and a
 /// partially enumerated directory are represented separately by inventory().
 fn count_inventory_entries<T>(
     mut entries: impl Iterator<Item = std::io::Result<T>>,

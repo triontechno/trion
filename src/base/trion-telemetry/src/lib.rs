@@ -1,4 +1,4 @@
-//! Resource telemetry contracts for TRION services and benchmark runners.
+//! Resource telemetry contracts for LEX services and benchmark runners.
 //!
 //! This crate validates and evaluates supplied measurements. It does not read
 //! hardware counters or claim that a sensor exists; collectors must report

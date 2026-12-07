@@ -1,5 +1,5 @@
 # orbclient
-The Orbital Client Library. Compatible with Redox and SDL2 (on Linux and Macos).
+The Orbital Client Library. Compatible with Lex and SDL2 (on Linux and Macos).
 
 [![Build status](https://gitlab.redox-os.org/redox-os/orbclient/badges/master/pipeline.svg)](https://gitlab.redox-os.org/redox-os/orbclient/pipelines)
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)

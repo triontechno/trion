@@ -1,4 +1,4 @@
-# TRION Phase 2 — Stage A: Adaptive Representation Foundation
+# LEX Phase 2 — Stage A: Adaptive Representation Foundation
 
 **Status:** Regenerated implementation specification  
 **Parent architecture:** `TRION-ARCHITECTURE.md`  

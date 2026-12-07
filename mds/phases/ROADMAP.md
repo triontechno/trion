@@ -1,4 +1,4 @@
-# TRION OS — Master Roadmap: Phases 1–7
+# LEX OS — Master Roadmap: Phases 1–7
 
 **Status:** Consolidated proposed roadmap for execution  
 **Supersedes:** The previous statement that Phases 3–5 were unspecified  
@@ -8,9 +8,9 @@
 
 ## 1. End-state vision
 
-TRION is a genuine adaptive computing platform and hardware/software/AI ecosystem—not an app catalogue and not a superficial reskin.
+LEX is a genuine adaptive computing platform and hardware/software/AI ecosystem—not an app catalogue and not a superficial reskin.
 
-By the end of Phase 6, TRION should be a cohesive, daily-usable hybrid operating system that:
+By the end of Phase 6, LEX should be a cohesive, daily-usable hybrid operating system that:
 - runs on broad supported binary hardware and can adopt future native ternary hardware through explicit capability interfaces;
 - selects binary, balanced ternary, unbalanced ternary or hybrid representations per subsystem/workload based on correctness and measured total cost;
 - provides a secure, reliable kernel and platform services;
@@ -26,9 +26,9 @@ By the end of Phase 6, TRION should be a cohesive, daily-usable hybrid operating
 
 1. Phase 2 remains the foundation; do not rewrite or bypass its adaptive representation and native execution architecture.
 2. Phase 2 implementation and validation status are separate. Complete the deferred validation gate before treating it as verified.
-3. Phase 2's native Redox ABI is not general Windows, macOS or Linux compatibility.
+3. Phase 2's native Lex ABI is not general Windows, macOS or Linux compatibility.
 4. No application-to-TIR translation, TRIONEX container, generated intermediate executable or translation cache.
-5. Preserve upstream Redox interfaces, licenses and ownership.
+5. Preserve upstream Lex interfaces, licenses and ownership.
 6. Build new components behind stable APIs; avoid invasive kernel forks unless necessary.
 7. Security, correctness, recoverability and accessibility are release gates.
 8. Platform comparisons include total cost, resource use, conversion overhead and compatibility.
@@ -45,7 +45,7 @@ By the end of Phase 6, TRION should be a cohesive, daily-usable hybrid operating
 | 4 | Application, Gaming and Developer Ecosystem | Native SDK/apps, graphics, compatibility runtimes, tools, peripherals and distribution |
 | 5 | Intelligent, Automated and Connected OS | Local-first AI, system search/actions, automation and cross-device continuity |
 | 6 | Desktop Shell and Complete User Experience | Full desktop UI/UX/UC, accessibility, workflows and release readiness |
-| 7 | TRION Native AI | TRION-owned OS-level assistant with local inference and no TRION AI servers in the initial design |
+| 7 | LEX Native AI | TRION-owned OS-level assistant with local inference and no LEX AI servers in the initial design |
 
 ## 4. Phase 1 — Ternary Core
 
@@ -133,7 +133,7 @@ Hardware/driver specification and device manager; storage/filesystem service and
 
 ## 7. Phase 4 — Application, Gaming and Developer Ecosystem
 
-**Objective:** Make TRION useful for real work and play through a strong native ecosystem and explicit compatibility strategy.
+**Objective:** Make LEX useful for real work and play through a strong native ecosystem and explicit compatibility strategy.
 
 ### 4.1 Native app platform
 Stable native SDK, ABI/API versioning, app lifecycle, settings, notifications and accessibility APIs; native package manager, signing, sandbox declarations and permissions; UI toolkit primitives shared with Phase 6; open file formats.
@@ -181,9 +181,9 @@ Desktop shell/compositor/window manager; snap layouts, tiling, virtual desktops 
 
 **Exit criteria:** coherent first-party workflows; accessibility tests pass; no system surface breaks theme/accessibility contracts; multi-window/multi-monitor usability targets met; nontechnical users can configure the system; daily-driver acceptance passes on supported devices.
 
-## 10. Phase 7 — TRION Native AI
+## 10. Phase 7 — LEX Native AI
 
-**Objective:** Replace provisional or third-party AI assistant features with TRION's own native, OS-level assistant, comparable in role to Siri but powered locally on the device.
+**Objective:** Replace provisional or third-party AI assistant features with LEX's own native, OS-level assistant, comparable in role to Siri but powered locally on the device.
 
 - Own the assistant experience, orchestration, local inference runtime, model lifecycle, system integrations and permission model.
 - Run inference on-device; no TRION-operated AI inference servers or mandatory cloud AI in the initial architecture.
@@ -194,9 +194,9 @@ Desktop shell/compositor/window manager; snap layouts, tiling, virtual desktops 
 - Use CPU inference as the baseline; GPU/NPU acceleration only when capability is detected and tested.
 - Let users install, choose, update, pause, replace, remove and fully disable models and assistant services.
 - Publish model provenance/licensing, security evaluations, memory/latency/energy/thermal measurements and supported device profiles.
-- Initial “own AI” scope means TRION owns the assistant, runtime, orchestration and OS integrations; a frontier model trained from scratch is not a prerequisite. Independently licensed local model weights may be used initially and must be replaceable.
+- Initial “own AI” scope means LEX owns the assistant, runtime, orchestration and OS integrations; a frontier model trained from scratch is not a prerequisite. Independently licensed local model weights may be used initially and must be replaceable.
 
-**Exit criteria:** local offline assistant on reference hardware; no TRION AI server dependency; permission-respecting local retrieval; safe audited system actions; bounded automation; model integrity/lifecycle; CPU baseline and tested accelerators; published resource budgets; disable switch stops background inference/listening; security, privacy, accessibility and quality tests pass.
+**Exit criteria:** local offline assistant on reference hardware; no LEX AI server dependency; permission-respecting local retrieval; safe audited system actions; bounded automation; model integrity/lifecycle; CPU baseline and tested accelerators; published resource budgets; disable switch stops background inference/listening; security, privacy, accessibility and quality tests pass.
 
 ## 11. Cross-phase quality gates
 

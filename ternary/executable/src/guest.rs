@@ -1,5 +1,5 @@
 //! Safe guest-process model primitives. This module does not execute host instructions.
-//! Native execution is provided separately by Redox's process/address-space loader.
+//! Native execution is provided separately by Lex's process/address-space loader.
 
 use crate::Error;
 use std::collections::BTreeMap;
@@ -147,7 +147,7 @@ impl GuestProcess {
         Ok(())
     }
     /// This in-crate model remains a bounded development interpreter; native execution
-    /// is performed by the separate Redox process/address-space loader.
+    /// is performed by the separate Lex process/address-space loader.
     pub fn execution_backend_available(&self) -> bool { false }
 }
 

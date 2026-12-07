@@ -4,7 +4,7 @@ The Orbital desktop environment provides a display server, window manager and co
 
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-<img alt="Redox" height="150" src="https://github.com/redox-os/assets/raw/master/screenshots/redox running.jpeg">
+<img alt="Lex" height="150" src="https://github.com/redox-os/assets/raw/master/screenshots/redox running.jpeg">
 
 ## Comparison with X11/Wayland
 
@@ -62,10 +62,10 @@ To learn how to contribute to this system component you need to read the followi
 
 ## Development
 
-To learn how to do development with this system component inside the Redox build system you need to read the [Build System](https://doc.redox-os.org/book/build-system-reference.html) and [Coding and Building](https://doc.redox-os.org/book/coding-and-building.html) pages.
+To learn how to do development with this system component inside the Lex build system you need to read the [Build System](https://doc.redox-os.org/book/build-system-reference.html) and [Coding and Building](https://doc.redox-os.org/book/coding-and-building.html) pages.
 
 ### How To Build
 
-To build this system component you need to download the Redox build system, you can learn how to do it on the [Building Redox](https://doc.redox-os.org/book/podman-build.html) page.
+To build this system component you need to download the Lex build system, you can learn how to do it on the [Building Lex](https://doc.redox-os.org/book/podman-build.html) page.
 
-This is necessary because they only work with cross-compilation to a Redox virtual machine, but you can do some testing from Linux.
+This is necessary because they only work with cross-compilation to a Lex virtual machine, but you can do some testing from Linux.

@@ -40,9 +40,9 @@ set -uo pipefail
 # ---- boot-stage definitions: the only place that knows what the console looks like ----
 # OVMF logs "BdsDxe: starting BootNNNN ..." for the entry it launches. The built-in EFI
 # shell is what OVMF falls back to when nothing bootable was found, so it is excluded.
-RE_FIRMWARE='BdsDxe: starting Boot[0-9A-Fa-f]{4}|Redox( OS)? [Bb]oot ?loader'
+RE_FIRMWARE='BdsDxe: starting Boot[0-9A-Fa-f]{4}|(Redox|Lex)( OS)? [Bb]oot ?loader'
 RE_FIRMWARE_EXCLUDE='EFI Internal Shell'
-RE_KERNEL='Redox OS starting\.\.\.'
+RE_KERNEL='(Redox|Lex) OS starting\.\.\.'
 RE_USERSPACE='bootstrap: (starting initfs scheme|namespace scheme start)'
 RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
 # Any of these, at any time, means the boot has failed.

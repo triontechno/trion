@@ -14,7 +14,7 @@ dependencies = [
 ]
 script = """
 rsync -av --delete "${COOKBOOK_SOURCE}/" ./
-#TODO: support Redox in UNAME
+#TODO: support Lex in UNAME
 DYNAMIC_INIT
 "${COOKBOOK_MAKE}" \
     CROSS_COMPILE="${TARGET}-" \

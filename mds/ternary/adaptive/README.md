@@ -1,4 +1,4 @@
-# TRION adaptive representation policy
+# LEX adaptive representation policy
 
 This crate provides the Stage A decision engine for choosing Binary, BalancedTernary, or Hybrid representations from caller-supplied target capabilities, compatibility requirements, semantic-validation status, and comparable costs.
 

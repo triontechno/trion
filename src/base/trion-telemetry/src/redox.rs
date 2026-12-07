@@ -1,4 +1,4 @@
-//! Read-only collectors for metrics exposed by the running Redox kernel.
+//! Read-only collectors for metrics exposed by the running Lex kernel.
 
 use std::time::Instant;
 
@@ -6,7 +6,7 @@ use crate::ResourceSnapshot;
 
 /// Aggregate CPU time counters exposed by `/scheme/sys/stat`.
 ///
-/// Redox currently reports these counters in nanoseconds. The parser keeps the
+/// Lex currently reports these counters in nanoseconds. The parser keeps the
 /// five fields explicit so a schema change fails closed instead of silently
 /// producing misleading utilization.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -54,7 +54,7 @@ impl CpuTimes {
     }
 }
 
-/// Parse the aggregate `cpu ` row from Redox `sys:stat`.
+/// Parse the aggregate `cpu ` row from Lex `sys:stat`.
 ///
 /// Expected format: `cpu user nice kernel idle irq ...`. Additional fields
 /// are ignored for forward compatibility; fewer than five counters are rejected.
@@ -76,7 +76,7 @@ pub fn parse_cpu_times(stat: &str) -> Option<CpuTimes> {
     })
 }
 
-/// Collects only metrics that Redox currently exposes through stable interfaces.
+/// Collects only metrics that Lex currently exposes through stable interfaces.
 ///
 /// CPU utilization becomes available after the second successful sample.
 /// Memory totals, storage/network byte counters, temperature and power remain

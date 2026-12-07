@@ -1,4 +1,4 @@
-# TRION OS — Phase 2: Adaptive Binary/Ternary Computing
+# LEX OS — Phase 2: Adaptive Binary/Ternary Computing
 
 **Status:** Y — implementation complete; consolidated validation in progress (C pending)  
 **Parent:** [TRION-ARCHITECTURE.md](../architecture/TRION-ARCHITECTURE.md)  
@@ -7,7 +7,7 @@
 
 ## 1. Objective
 
-Develop an adaptive binary/ternary architecture for TRION Version 1 while preserving conventional hardware and native ABI boundaries. Windows, macOS and Linux application compatibility are deferred to Version 2. Commodity processors are not assumed to execute ternary instructions or contain ternary RAM.
+Develop an adaptive binary/ternary architecture for LEX Version 1 while preserving conventional hardware and native ABI boundaries. Windows, macOS and Linux application compatibility are deferred to Version 2. Commodity processors are not assumed to execute ternary instructions or contain ternary RAM.
 
 ## 2. Stage plan
 
@@ -24,13 +24,13 @@ Develop an adaptive binary/ternary architecture for TRION Version 1 while preser
 **Status: discontinued by architecture decision.** The former translator, TIR conversion workflow, and TRIONEX application path are retired. Stage G onward is the sole application execution architecture.
 
 ### Stage E — Runtime, kernel, and hardware integration
-**Status: implementation delivered; validation deferred.** Includes target capability reporting, Redox read-only capability scheme, adaptive runtime policy evidence, PCI/ACPI inventory, binary hardware boundaries, initfs packaging, service ordering, and endpoint integration checker.
+**Status: implementation delivered; validation deferred.** Includes target capability reporting, Lex read-only capability scheme, adaptive runtime policy evidence, PCI/ACPI inventory, binary hardware boundaries, initfs packaging, service ordering, and endpoint integration checker.
 
 ### Stage F — Measurement, hardening, and release infrastructure
 **Status: implementation delivered; execution deferred.** Includes comparative benchmark harness, bounded fuzz targets, automated Phase 2 validation workflow, separate image-build workflow, and versioned ISO release workflow. No measurements or validation have been run.
 
 ### Stage G — Executable format and loader completion
-**Status: implementation complete for the declared freestanding x86-64 execution profiles; validation deferred.** Includes direct PE32+ and Mach-O64 freestanding image loading into Redox process address spaces, W^X segment mapping, initial user context setup, process-manager exit handling, and bounded COSMIC Files dispatch. These narrow entry profiles are not Windows or macOS application compatibility and do not imply general platform API support. See [Stage G](Phase%202%20Stage%20G.md).
+**Status: implementation complete for the declared freestanding x86-64 execution profiles; validation deferred.** Includes direct PE32+ and Mach-O64 freestanding image loading into Lex process address spaces, W^X segment mapping, initial user context setup, process-manager exit handling, and bounded COSMIC Files dispatch. These narrow entry profiles are not Windows or macOS application compatibility and do not imply general platform API support. See [Stage G](Phase%202%20Stage%20G.md).
 
 ### Stage H — Isolated guest process and execution backend
 **Status: implementation complete for the restricted guest profile; validation deferred.** Includes kernel-enforced per-address-space syscall isolation, authenticated exit, memory/descriptor/CPU quotas, supervisor-selected pre-opened filesystem/network/device/IPC stream capabilities with read/write enforcement, descriptor revocation, guest cancellation, structured guest crash reports, sibling termination and atomic descriptor cleanup during address-space activation. Arbitrary scheme calls, path creation, descriptor duplication and guest-created processes/threads remain denied. The guest backend is a restricted native execution security boundary, not an application compatibility layer. See [Stage H](Phase%202%20Stage%20H.md).
@@ -39,7 +39,7 @@ Develop an adaptive binary/ternary architecture for TRION Version 1 while preser
 **Status: implementation complete for the declared native profile; validation deferred.** Completes the TRION/Redox native ELF process and runtime contract, including bounded image loading, interpreter handoff, startup state and auxv, PIE-aware TLS initialization, in-place exec transition handling, native thread/signal runtime integration, and the documented native service ABI. The native ELF ABI is not Linux compatibility. See [Stage I](Phase%202%20Stage%20I.md) and the [native application profile](../architecture/native-application-profile.md).
 
 ### Stage J — Native system integration and completion
-**Status: implementation complete for the declared Version 1 native system scope; validation deferred.** Includes explicit executable dispatch, initfs/service integration, bounded startup retries and PID 1-supervised runtime restarts, native Redox ABI composition, device boundaries, Stage H security composition, and centralized child lifecycle handling. See [Stage J](Phase%202%20Stage%20J.md) and the [native system integration contract](../architecture/native-system-integration.md).
+**Status: implementation complete for the declared Version 1 native system scope; validation deferred.** Includes explicit executable dispatch, initfs/service integration, bounded startup retries and PID 1-supervised runtime restarts, native Lex ABI composition, device boundaries, Stage H security composition, and centralized child lifecycle handling. See [Stage J](Phase%202%20Stage%20J.md) and the [native system integration contract](../architecture/native-system-integration.md).
 
 ### Version 2 compatibility (deferred)
 Windows, macOS and Linux application compatibility are explicitly outside Version 1 and outside Phase 2 Stages I/J. They require a separately scoped Version 2 workstream. The repository's native ELF/Redox process path is not Linux ABI compatibility.

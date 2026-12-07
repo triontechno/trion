@@ -17,11 +17,11 @@ Replace me
 ## Environment info
 <!-- To understand where your issue originates, please include some relevant information about your environment. -->
 
-<!-- If you are using a pre-built release of Redox, please specify the release version below. -->
-- Redox OS Release:
+<!-- If you are using a pre-built release of Lex, please specify the release version below. -->
+- Lex OS Release:
 0.0.0 Remove me
 
-<!-- If you have built Redox OS yourself, please provide the following information: -->
+<!-- If you have built Lex OS yourself, please provide the following information: -->
 - Operating system:
 Replace me
 - `uname -a`:
@@ -89,4 +89,4 @@ Replace me
 <!-- **Code?** Awesome! You can also create a pull request with a reference to this issue. -->
 <!-- **Files?** Attach your relevant files by dragging & dropping or pasting them below. -->
 
-<!-- You also can preview your report before submitting it. Thanks for contributing to Redox! -->
+<!-- You also can preview your report before submitting it. Thanks for contributing to Lex! -->

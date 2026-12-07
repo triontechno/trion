@@ -40,22 +40,22 @@ fn status_error(status: process::ExitStatus) -> io::Result<()> {
 }
 
 fn usage() {
-    eprintln!("redoxer ar - run AR GNU compiler with Redox target");
-    eprintln!("redoxer bench - cargo bench with Redox target in Redox VM");
-    eprintln!("redoxer build - cargo build with Redox target");
-    eprintln!("redoxer cc - run C GNU compiler with Redox target");
-    eprintln!("redoxer check - cargo check with Redox target");
-    eprintln!("redoxer clippy - cargo clippy with Redox target");
-    eprintln!("redoxer cxx - run C++ GNU compiler with Redox target");
-    eprintln!("redoxer doc - cargo doc with Redox target");
+    eprintln!("redoxer ar - run AR GNU compiler with Lex target");
+    eprintln!("redoxer bench - cargo bench with Lex target in Lex VM");
+    eprintln!("redoxer build - cargo build with Lex target");
+    eprintln!("redoxer cc - run C GNU compiler with Lex target");
+    eprintln!("redoxer check - cargo check with Lex target");
+    eprintln!("redoxer clippy - cargo clippy with Lex target");
+    eprintln!("redoxer cxx - run C++ GNU compiler with Lex target");
+    eprintln!("redoxer doc - cargo doc with Lex target");
     eprintln!("redoxer env - execute a command in cross-compilation environment");
-    eprintln!("redoxer exec - execute a command in Redox VM");
-    eprintln!("redoxer fetch - cargo fetch with Redox target");
-    eprintln!("redoxer install - cargo install with Redox target");
+    eprintln!("redoxer exec - execute a command in Lex VM");
+    eprintln!("redoxer fetch - cargo fetch with Lex target");
+    eprintln!("redoxer install - cargo install with Lex target");
     eprintln!("redoxer pkg - install sysroot for native dependencies");
-    eprintln!("redoxer run - cargo run with Redox target in Redox VM");
-    eprintln!("redoxer rustc - cargo rustc with Redox target");
-    eprintln!("redoxer test - cargo test with Redox target in Redox VM");
+    eprintln!("redoxer run - cargo run with Lex target in Lex VM");
+    eprintln!("redoxer rustc - cargo rustc with Lex target");
+    eprintln!("redoxer test - cargo test with Lex target in Lex VM");
     eprintln!("redoxer write-exec - write redoxer exec test configuration");
     eprintln!("redoxer toolchain - install toolchain");
     eprintln!();

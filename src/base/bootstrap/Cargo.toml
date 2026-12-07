@@ -23,7 +23,7 @@ slab = { version = "0.4.9", default-features = false }
 arrayvec = { version = "0.7.6", default-features = false }
 
 [target.'cfg(target_os = "redox")'.dependencies]
-# TRION extends redox-rt with native-image execution and guest capability FDs,
+# LEX extends redox-rt with native-image execution and guest capability FDs,
 # so bootstrap must use the monorepo's local runtime instead of upstream relibc.
 redox-rt = { path = "../../relibc/redox-rt", default-features = false }
 
@@ -41,5 +41,5 @@ opt-level = "s"
 
 [patch.crates-io]
 # ContextStatus::GuestFault/GuestExit and the native-exception ABI are local
-# kernel changes, so Redox userspace must resolve against the local syscall crate.
+# kernel changes, so Lex userspace must resolve against the local syscall crate.
 redox_syscall = { path = "../../kernel/syscall" }

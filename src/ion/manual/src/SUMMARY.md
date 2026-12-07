@@ -27,7 +27,7 @@
     - [Method Expansions](expansions/05-method.md)
     - [String Methods](expansions/06-stringmethods.md)
     - [Array Methods](expansions/07-arraymethods.md)
-    - [Redox OS](expansions/08-redox-os.md)
+    - [Lex OS](expansions/08-redox-os.md)
 
 - [Slicing Syntax](slicing.md)
 

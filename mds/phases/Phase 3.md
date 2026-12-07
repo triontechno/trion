@@ -1,4 +1,4 @@
-# TRION OS — Phase 3: Core Platform and Hardware Excellence
+# LEX OS — Phase 3: Core Platform and Hardware Excellence
 
 **Status:** P3-A–P3-D: C for their defined increments only; broader global exit gates remain open. P3-E–P3-G: Y; PR #37 advances audit retention, package-state durability and live CPU telemetry, but does not close their full acceptance gates. Phase 2 image/boot validation remains unverified.  
 **Parent roadmap:** ROADMAP.md  
@@ -20,9 +20,9 @@ The Phase 2 implementation claims and validation status are separate. Host Rust/
 SimpleBuild is retired permanently. Its wrapper, prerequisite scripts and dedicated workflow are removed on this branch. Preserve the canonical Redox-derived build system in `build/`; do not recreate a wrapper under another name.
 
 Mandatory constraints:
-- Preserve adaptive binary/ternary architecture and native Redox interfaces.
+- Preserve adaptive binary/ternary architecture and native Lex interfaces.
 - Do not revive application translation, TIR application execution, TRIONEX or generated intermediate executables.
-- Do not claim Windows/macOS/Linux compatibility from restricted PE/Mach-O profiles or the native Redox ELF ABI.
+- Do not claim Windows/macOS/Linux compatibility from restricted PE/Mach-O profiles or the native Lex ELF ABI.
 - Conventional MMIO, DMA, block, network and driver interfaces remain binary unless real hardware says otherwise.
 - Use capability security and fail-closed behavior.
 - No ads, forced cloud account, forced telemetry or undeletable promotional apps.
@@ -41,7 +41,7 @@ Mandatory constraints:
 **Status: C.** Audit recorded in PHASE3-P3A-CLOSEOUT-AUDIT.md. The image/ISO and QEMU gates remain open; SimpleBuild itself is no longer a gate.
 
 ### P3-B — Hardware abstraction and device lifecycle
-1. Inventory existing Redox hardware manager, PCI, ACPI/DeviceTree, device-scheme and TRION capability-report interfaces.
+1. Inventory existing Lex hardware manager, PCI, ACPI/DeviceTree, device-scheme and LEX capability-report interfaces.
 2. Define device classes, identifiers, capability descriptors and versioned driver contracts only where existing interfaces support them.
 3. Define discovery, attach/detach, hot-plug, power state, reset and failure states; distinguish implemented behavior from proposed behavior.
 4. Keep privileged MMIO/DMA in trusted kernel/driver contexts.
@@ -52,7 +52,7 @@ Mandatory constraints:
 **Status: C.** Hardware evidence now distinguishes scheme availability from complete enumeration and refuses to publish partial entry counts as complete. Regression tests cover empty, unavailable, delayed and partially enumerated schemes. See PHASE3-P3B-HARDWARE-DEVICE-INVENTORY.md. No new driver or hardware-manager implementation is claimed.
 
 ### P3-C — Storage and filesystem reliability
-1. Audit Redox schemes, filesystem drivers, block interfaces and mount flow.
+1. Audit Lex schemes, filesystem drivers, block interfaces and mount flow.
 2. Define stable storage service and mount/namespace policy.
 3. Implement safe removable-media lifecycle and error reporting.
 4. Add transactional/atomic file operations where supported.
@@ -64,7 +64,7 @@ Mandatory constraints:
 **Status: C.** Live-disk mapping aliasing and bounds/alignment arithmetic were hardened, with focused boundary tests. See PHASE3-P3C-STORAGE-RELIABILITY.md. Full block-driver audit, removable-media lifecycle, crash-consistency, recovery and fault-injection work remain open.
 
 ### P3-D — Network platform
-1. Audit existing Redox network stack and device drivers.
+1. Audit existing Lex network stack and device drivers.
 2. Define network manager service and configuration API.
 3. Integrate Ethernet/Wi-Fi where drivers support them.
 4. Establish IPv4/IPv6, TCP/UDP, DNS, DHCP and TLS via reviewed components.
@@ -84,7 +84,7 @@ Mandatory constraints:
 7. Make telemetry opt-in; local setup and core operation work offline.
 8. Document threat model, recovery behavior and security limitations.
 
-**Status: Y.** Initial deny-by-default policy evaluator and structured audit-event primitives are implemented in `src/base/trion-security`; unit tests are included. PR #37 adds a bounded in-memory audit buffer with validation and eviction accounting. These primitives are not yet bound to trusted Redox identities or enforced by privileged services. See PHASE3-P3E-SECURITY-IDENTITY.md.
+**Status: Y.** Initial deny-by-default policy evaluator and structured audit-event primitives are implemented in `src/base/trion-security`; unit tests are included. PR #37 adds a bounded in-memory audit buffer with validation and eviction accounting. These primitives are not yet bound to trusted Lex identities or enforced by privileged services. See PHASE3-P3E-SECURITY-IDENTITY.md.
 
 **Deliverables:** security model, permission API, audit schema, threat model and conformance tests.
 
@@ -98,7 +98,7 @@ Mandatory constraints:
 7. Keep user data safe across interrupted updates.
 8. Do not introduce ads, sponsored search or forced bundles.
 
-**Status: Y.** Existing Redox `pkgutils`/`pkgar` provides repository-keyed package handling, dependency state and staged commit/abort transactions. PR #37 hardens package-state metadata replacement with a flushed temporary file and atomic rename; this is not a whole-package or whole-OS crash-atomic transaction. Whole-OS atomic update, known-good boot selection and offline recovery remain unimplemented. See PHASE3-P3F-PACKAGE-UPDATE-RECOVERY.md.
+**Status: Y.** Existing Lex `pkgutils`/`pkgar` provides repository-keyed package handling, dependency state and staged commit/abort transactions. PR #37 hardens package-state metadata replacement with a flushed temporary file and atomic rename; this is not a whole-package or whole-OS crash-atomic transaction. Whole-OS atomic update, known-good boot selection and offline recovery remain unimplemented. See PHASE3-P3F-PACKAGE-UPDATE-RECOVERY.md.
 
 **Deliverables:** package manager, repository tooling, updater, rollback path and recovery environment.
 
@@ -157,7 +157,7 @@ Phase 3 is complete only when:
 
 ## 7. Next implementation gates
 
-1. Run and pass the new Redox workspace tests, formatting and Clippy checks for trion-capd, lived and netstack.
+1. Run and pass the new Lex workspace tests, formatting and Clippy checks for trion-capd, lived and netstack.
 2. Complete the remaining P3-B source audit and reference-device matrix; do not infer driver readiness from scheme inventory.
 3. Complete P3-C block/partition bounds audit and fault-injection coverage.
 4. Complete P3-D IPv6, DHCP, TLS and network-policy integration with end-to-end tests.

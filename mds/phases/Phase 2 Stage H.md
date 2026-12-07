@@ -1,13 +1,13 @@
-# TRION Phase 2 — Stage H: Isolated Guest Process Backend
+# LEX Phase 2 — Stage H: Isolated Guest Process Backend
 
-**Implementation status: complete for the restricted Stage H guest profile.** Stage G's freestanding native images use Redox's real process/address-space interfaces. The kernel owns scheduling, user-mode entry, exception termination, process-manager wait status, descriptor brokering and teardown. Validation remains deferred until every Phase 2 implementation stage, including Stage J, is complete.
+**Implementation status: complete for the restricted Stage H guest profile.** Stage G's freestanding native images use Lex's real process/address-space interfaces. The kernel owns scheduling, user-mode entry, exception termination, process-manager wait status, descriptor brokering and teardown. Validation remains deferred until every Phase 2 implementation stage, including Stage J, is complete.
 
 **Validation:** deferred until all Phase 2 implementation stages are complete. No tests, builds, fuzz campaigns, benchmarks or QEMU runs have been executed.
 
 ## Implemented source
 
-- Native image entry uses a fresh Redox address space and kernel page mappings; original PE32+/Mach-O64 bytes are mapped with final W^X permissions.
-- Native entry and stack registers are installed through the process scheme; the existing Redox scheduler and architecture context switch enter user mode.
+- Native image entry uses a fresh Lex address space and kernel page mappings; original PE32+/Mach-O64 bytes are mapped with final W^X permissions.
+- Native entry and stack registers are installed through the process scheme; the existing Lex scheduler and architecture context switch enter user mode.
 - The native exit trampoline submits a dedicated `SYS_GUEST_EXIT` syscall carrying an 8-bit process status. The kernel records that status and transitions the restricted context to termination; existing process-manager lifecycle waits for all threads to terminate and kernel teardown releases file handles and address-space grants.
 - Before native entry, inherited user and exception signal handlers are now cleared as a required operation. Failure to reset signal state aborts the launch rather than entering guest code with stale handlers.
 - Kernel unhandled processor exceptions are retained in `CtxtStsBuf`. The process manager now maps x86-64 exception vectors to POSIX wait signals (SIGFPE, SIGTRAP, SIGSEGV, SIGILL, SIGBUS), instead of reporting the invalid signal number 1.
@@ -35,4 +35,4 @@
 
 ## Security boundary
 
-The bounded Rust interpreter model is not a hardware address space. Native freestanding images use actual Redox address spaces and user-mode contexts. The deny-by-default syscall boundary, isolated exit path, quotas, explicit read/write descriptor capabilities, cancellation control and guest crash report are kernel-enforced. The native loader grants no descriptors unless the trusted supervisor supplies them, and the broker intentionally exposes only bounded stream I/O. Stage H completion applies only to this restricted profile; it is not general-purpose safe execution of arbitrary untrusted PE/Mach-O applications.
+The bounded Rust interpreter model is not a hardware address space. Native freestanding images use actual Lex address spaces and user-mode contexts. The deny-by-default syscall boundary, isolated exit path, quotas, explicit read/write descriptor capabilities, cancellation control and guest crash report are kernel-enforced. The native loader grants no descriptors unless the trusted supervisor supplies them, and the broker intentionally exposes only bounded stream I/O. Stage H completion applies only to this restricted profile; it is not general-purpose safe execution of arbitrary untrusted PE/Mach-O applications.

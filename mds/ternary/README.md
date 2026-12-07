@@ -1,4 +1,4 @@
-# TRION ternary technology
+# LEX ternary technology
 
 This pillar contains balanced-ternary arithmetic, checked binary bridges, and x86-64 ELF analysis with a limited TIR translation backend.
 

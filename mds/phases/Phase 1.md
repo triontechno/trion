@@ -1,4 +1,4 @@
-# TRION Phase 1 — Ternary Foundations and Binary/Ternary Boundary
+# LEX Phase 1 — Ternary Foundations and Binary/Ternary Boundary
 
 **Status:** Proposed engineering specification  
 **Scope:** Phase 1 only: define representation semantics and the binary/ternary boundary.  
@@ -8,9 +8,9 @@ The terms MUST, MUST NOT, SHOULD, and MAY are normative.
 
 ## 1. Objective
 
-TRION supports both binary and ternary representations on conventional x86-64 and ARM64 hardware. Ternary should be used where its representation or semantics are useful; binary remains available where it is more efficient, required for compatibility, or required by hardware interfaces.
+LEX supports both binary and ternary representations on conventional x86-64 and ARM64 hardware. Ternary should be used where its representation or semantics are useful; binary remains available where it is more efficient, required for compatibility, or required by hardware interfaces.
 
-Phase 1 defines interoperable rules before implementation expands. It does not claim that ternary automatically saves energy, that current CPUs execute native ternary instructions, or that TRION translates applications between binary and ternary.
+Phase 1 defines interoperable rules before implementation expands. It does not claim that ternary automatically saves energy, that current CPUs execute native ternary instructions, or that LEX translates applications between binary and ternary.
 
 **Governing rule:** Preserve program semantics and safety first. Select a representation based on explicit requirements and measured total cost, including storage, conversion, execution, memory use, and compatibility.
 
@@ -18,7 +18,7 @@ Phase 1 defines interoperable rules before implementation expands. It does not c
 
 ### 2.1 Trit
 
-A trit is a digit in a base-3 representation. TRION distinguishes two domains and MUST NOT silently interchange them:
+A trit is a digit in a base-3 representation. LEX distinguishes two domains and MUST NOT silently interchange them:
 
 - **Unbalanced trit:** U3 = {0, 1, 2}. This is the canonical digit domain for dense positional packing.
 - **Balanced trit:** B3 = {-1, 0, +1}. This is a signed logical/arithmetic domain.
@@ -153,7 +153,7 @@ A fallback MUST preserve source program semantics. If semantic preservation cann
 
 ### 5.5 Proposed annotations
 
-The spellings native_binary, ternary_logic, and trit_bridge are proposed TRION concepts, not assumed to be compiler-standard attributes. Before implementation, the project MUST choose concrete syntax and define:
+The spellings native_binary, ternary_logic, and trit_bridge are proposed LEX concepts, not assumed to be compiler-standard attributes. Before implementation, the project MUST choose concrete syntax and define:
 
 - which compiler or intermediate representation recognizes it;
 - whether it applies to a function, type, module, or expression;
@@ -165,7 +165,7 @@ An annotation MUST NOT be treated as implemented until a compiler path consumes 
 
 ## 6. Representation-selection policy
 
-TRION MUST NOT assume ternary is always smaller, faster, or more energy-efficient.
+LEX MUST NOT assume ternary is always smaller, faster, or more energy-efficient.
 
 A feature SHOULD use ternary when its value domain or measured implementation justifies it. Binary SHOULD be retained when required for hardware compatibility or when it performs better. A hybrid implementation MAY select representations by data type or workload, provided conversions are explicit and semantics remain stable.
 

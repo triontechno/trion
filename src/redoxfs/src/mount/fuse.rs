@@ -39,7 +39,7 @@ where
     let mut options = Vec::new();
 
     // One of the uses of this redoxfs fuse wrapper is to populate a filesystem
-    // while building the Redox OS kernel. This means that we need to write on
+    // while building the Lex OS kernel. This means that we need to write on
     // a filesystem that belongs to `root`, which in turn means that we need to
     // be `root`, thus that we need to allow `root` to have access.
     if cfg!(target_os = "macos") {
