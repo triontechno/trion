@@ -4,8 +4,9 @@
 # Priority:
 #   1. explicit workflow_dispatch run id (recovery / reproducibility)
 #   2. reuse-run-<id> pull request label
-#   3. newest completed run with a complete, fingerprint-compatible package set
-#      (ordinary pull requests never need to name a run id)
+#   3. newest fully green run (workflow conclusion success) with a complete,
+#      fingerprint-compatible package set; if none exists, the newest completed run with
+#      such a package set (ordinary pull requests never need to name a run id)
 #
 # A seed is only usable when the toolchain fingerprint in its BUILD-INFO metadata matches
 # this checkout: those packages were produced by the same compiler. A host-tools mismatch
@@ -38,12 +39,13 @@ api() { # api PATH -> JSON
 }
 
 list_candidate_runs() {
+  # One "<run id><TAB><conclusion>" line per completed run, newest first.
   if [[ -n "${SEED_RUNS_JSON:-}" ]]; then
-    jq -r '.workflow_runs[].id' "$SEED_RUNS_JSON"
+    jq -r '.workflow_runs[] | "\(.id)\t\(.conclusion // "unknown")"' "$SEED_RUNS_JSON"
     return 0
   fi
   api "/actions/workflows/$WORKFLOW_FILE/runs?status=completed&per_page=50" |
-    jq -r '.workflow_runs[].id'
+    jq -r '.workflow_runs[] | "\(.id)\t\(.conclusion // "unknown")"'
 }
 
 artifacts_for() { # artifacts_for RUN_ID -> "name id" lines
@@ -160,44 +162,57 @@ if [[ "$requested_mode" == compile ]]; then
   exit 0
 fi
 
-# Newest compatible seed wins. A completed run is usable when its build job uploaded a
-# complete package set with matching fingerprints; the run's overall conclusion does not
-# matter, because a UEFI-only failure still leaves a valid compiled package set.
+# Default seed: the newest run that finished completely green (its overall conclusion is
+# success, so the images were built and every UEFI boot passed) and whose fingerprints are
+# compatible. Only when no green run is usable does selection fall back to the newest run
+# that merely left a complete, compatible package set (for example a UEFI-only failure),
+# and that fallback is announced as a warning.
 # Resolve the candidate list first: a missing token or a failed API call must fail the
 # step, not silently fall through to a full recompile.
 if ! candidates="$(list_candidate_runs)"; then
   ci_fail "could not list candidate runs; check GITHUB_TOKEN and the Actions API"
   exit 1
 fi
-while IFS= read -r candidate; do
-  [[ -n "$candidate" ]] || continue
-  [[ "$candidate" != "${CURRENT_RUN_ID:-}" ]] || continue
-  if ! result="$(seed_status "$candidate")"; then
-    ci_warn "seed candidate $candidate skipped: $result"
-    continue
-  fi
-  IFS=$'\t' read -r recipes tools_status <<<"$result"
-  mode="${requested_mode:-}"
-  if [[ -z "$mode" ]]; then
-    if [[ "$recipes" == "${RECIPES_FP:-}" && "$tools_status" == "match" ]]; then
-      mode=iso
-      reason="frozen package set matches this checkout"
-    else
-      mode=both
-      if [[ "$recipes" != "${RECIPES_FP:-}" ]]; then
-        reason="recipe set changed; stale packages will be rebuilt"
+pick_seed() { # pick_seed GREEN_ONLY(1|0): emit the first usable candidate, return 1 if none
+  local green_only="$1" candidate conclusion result recipes tools_status mode reason label
+  while IFS=$'\t' read -r candidate conclusion; do
+    [[ -n "$candidate" ]] || continue
+    [[ "$candidate" != "${CURRENT_RUN_ID:-}" ]] || continue
+    if [[ "$green_only" == 1 && "$conclusion" != success ]]; then
+      continue
+    fi
+    if ! result="$(seed_status "$candidate")"; then
+      [[ "$green_only" == 1 ]] && ci_warn "green seed candidate $candidate skipped: $result"
+      continue
+    fi
+    IFS=$'\t' read -r recipes tools_status <<<"$result"
+    mode="${requested_mode:-}"
+    if [[ -z "$mode" ]]; then
+      if [[ "$recipes" == "${RECIPES_FP:-}" && "$tools_status" == "match" ]]; then
+        mode=iso
+        reason="frozen package set matches this checkout"
       else
-        reason="host tools changed; packages restored and stale packages rebuilt"
+        mode=both
+        if [[ "$recipes" != "${RECIPES_FP:-}" ]]; then
+          reason="recipe set changed; stale packages will be rebuilt"
+        else
+          reason="host tools changed; packages restored and stale packages rebuilt"
+        fi
       fi
+    else
+      if [[ "$mode" == iso && "$tools_status" != "match" ]]; then
+        ci_warn "run $candidate was built with different host tools; freezing its packages was requested"
+      fi
+      reason="requested explicitly"
     fi
-  else
-    if [[ "$mode" == iso && "$tools_status" != "match" ]]; then
-      ci_warn "run $candidate was built with different host tools; freezing its packages was requested"
-    fi
-    reason="requested explicitly"
-  fi
-  emit "$candidate" "$mode" "latest compatible run" "$reason"
-  exit 0
-done <<<"$candidates"
-
+    label="latest compatible run"
+    if [[ "$green_only" == 1 ]]; then label="latest fully green run"; fi
+    emit "$candidate" "$mode" "$label" "$reason"
+    return 0
+  done <<<"$candidates"
+  return 1
+}
+pick_seed 1 && exit 0
+ci_warn "no fully green run has a compatible package set; falling back to the newest compatible run"
+pick_seed 0 && exit 0
 emit "" "${requested_mode:-both}" "no compatible run" "no reusable package set for this toolchain; compiling from the restored cache"

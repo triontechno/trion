@@ -123,9 +123,11 @@ jobs:
             echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
           } >> "$GITHUB_ENV"
 
-      # Priority: explicit workflow input -> PR reuse-run label -> newest compatible run.
-      # Ordinary pull requests never name a run id: the selector picks the newest completed
-      # run whose build job uploaded a complete package set with a matching toolchain.
+      # Priority: explicit workflow input -> PR reuse-run label -> newest fully green run.
+      # Ordinary pull requests never name a run id: the selector picks the newest run that
+      # finished completely green (images built, every UEFI boot passed) and uploaded a
+      # complete package set with a matching toolchain. Only when no green run is usable
+      # does it fall back, with a warning, to the newest compatible run.
       # A recipe or host-tools change downgrades the run to mode=both, so only stale
       # packages rebuild.
       - name: Select earlier run to reuse

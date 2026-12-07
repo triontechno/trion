@@ -297,6 +297,28 @@ expect_grep "seed: incompatible explicit run id names the reason" 'fingerprint m
 expect_rc "seed: compile-only mode needs no seed" 0 select_seed INPUT_MODE=compile
 expect_grep "seed: compile-only mode is reported" '^mode=compile$' "$WORK/seed-out.txt"
 
+# Default seed prefers a fully green run over a newer compatible run that failed.
+GREEN="$WORK/green"; mkdir -p "$GREEN/400" "$GREEN/350"
+printf '{"workflow_runs":[{"id":400,"conclusion":"failure"},{"id":350,"conclusion":"success"}]}' >"$GREEN/runs.json"
+for id in 400 350; do
+  printf '{"artifacts":[{"name":"lex-compiled-packages","id":1},{"name":"lex-iso-metadata","id":2}]}' >"$GREEN/$id/artifacts.json"
+  printf 'Toolchain fingerprint: tcNew\nHost tools fingerprint: tlNew\nRecipes fingerprint: rfNew\n' >"$GREEN/$id/BUILD-INFO.txt"
+done
+select_green() {
+  env REPO=triontechno/trion CURRENT_RUN_ID=999 TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew \
+    RECIPES_FP=rfNew SEED_RUNS_JSON="$GREEN/runs.json" SEED_ARTIFACTS_DIR="$GREEN" \
+    GITHUB_OUTPUT="$WORK/seed-out.txt" "$@" "$SEED" >"$WORK/out.txt" 2>&1
+}
+: >"$WORK/seed-out.txt"
+expect_rc "seed: a fully green run is preferred" 0 select_green
+expect_grep "seed: the older green run beats the newer failed run" '^run_id=350$' "$WORK/seed-out.txt"
+expect_grep "seed: the green run is reported as such" 'latest fully green run' "$WORK/seed-out.txt"
+printf '{"workflow_runs":[{"id":400,"conclusion":"failure"},{"id":350,"conclusion":"cancelled"}]}' >"$GREEN/runs.json"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: with no green run the newest compatible run is used" 0 select_green
+expect_grep "seed: fallback picks the newest compatible run" '^run_id=400$' "$WORK/seed-out.txt"
+expect_grep "seed: fallback to a non-green run is announced" 'no fully green run' "$WORK/out.txt"
+
 echo "== package cache path lists"
 # actions/cache derives its version hash from the path list, so a path present in only one
 # of the restore/save steps silently makes every saved cache unreachable.
