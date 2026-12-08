@@ -197,8 +197,13 @@ if [[ -n "$EXTRA_DISK" ]]; then
   DRIVES+=(-drive "file=$EXTRA_DISK,format=raw,if=none,id=target0" -device "nvme,drive=target0,serial=LEXTARGET")
 fi
 
+# Pin the NIC to the e1000 model Redox's e1000d matches (8086:100e). q35's default NIC is
+# an 82574L (8086:10d3), which no Redox driver claims, so netstack found no adapter and
+# aborted at boot.
+NET=(-netdev user,id=net0 -device e1000,netdev=net0)
+
 CMD=("$QEMU_BIN" -machine q35 -accel "$ACCEL" -cpu "$CPU" -smp 2 -m "$MEMORY"
-  "${FW[@]}" "${DRIVES[@]}"
+  "${FW[@]}" "${DRIVES[@]}" "${NET[@]}"
   -display none -monitor "unix:$MONITOR,server=on,wait=off" -no-reboot
   -serial "file:$SERIAL" -debugcon "file:$DEBUGCON" -global isa-debugcon.iobase=0x402)
 
