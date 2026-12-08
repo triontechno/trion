@@ -6,11 +6,10 @@
 //! initfs binaries are built with `panic = abort`, so a panic would instead appear as an
 //! invalid-opcode exception and register dump that hides the reason.
 
-use std::io;
 use std::process::ExitCode;
 use std::str::FromStr;
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{io, thread};
 
 const CAPABILITIES_PATH: &str = "/scheme/trion/capabilities";
 const RUNTIME_POLICY_PATH: &str = "/scheme/trion/runtime-policy";
