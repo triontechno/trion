@@ -14,7 +14,8 @@ name: Lex Live and Installer ISO
 # run; explicit run ids remain available for recovery and reproducibility.
 #
 # The package-signing private key is never stored in the release or in artifacts: runs
-# that rebuild packages read it from the LEX_PKG_SIGNING_KEY Actions secret.
+# that rebuild packages read it from the LEX_PKG_SIGNING_KEY Actions secret (and the
+# matching public key from LEX_PKG_PUBLIC_KEY, needed only for the very first run).
 
 on:
   pull_request:
@@ -320,12 +321,18 @@ jobs:
         shell: bash
         env:
           SIGNING_KEY: ${{ secrets.LEX_PKG_SIGNING_KEY }}
+          SIGNING_PUB: ${{ secrets.LEX_PKG_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
           if [[ -n "$SIGNING_KEY" ]]; then
             install -d -m 700 build/build
             (umask 077; printf '%s\n' "$SIGNING_KEY" > build/build/id_ed25519.toml)
+            # cook regenerates BOTH keys when either file is missing, so a first run with no
+            # restored public key needs it supplied alongside the private key.
+            if [[ -n "$SIGNING_PUB" ]]; then
+              printf '%s\n' "$SIGNING_PUB" > build/build/id_ed25519.pub.toml
+            fi
             ci_note "package signing key installed from the LEX_PKG_SIGNING_KEY secret"
           fi
 
