@@ -3,12 +3,18 @@ name: Lex Live and Installer ISO
 # Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
 # Installer ISO and an installed-system disk image -> UEFI boot validation.
 #
-# Package reuse is automatic. The seed is the newest completed run whose build job
-# uploaded a complete, fingerprint-compatible package set; no run id is needed for
-# ordinary pull requests. When the recipe set is unchanged the images are assembled from
-# the frozen packages (mode=iso); when it changed, the restored packages are kept and only
-# stale packages are rebuilt (mode=both). Explicit run ids remain available for recovery
-# and reproducibility.
+# Package reuse is automatic. Every run starts from the rolling "lex-pkg-cache" release,
+# which holds the newest package set that was built on main and passed UEFI validation.
+# When the recipe set is unchanged the images are assembled from those packages
+# (mode=iso); when it changed, the restored packages are kept and only the packages whose
+# inputs changed are rebuilt (mode=both). After a green UEFI validation on main, the
+# publish job writes the refreshed package set back to the release, so the next run
+# starts from it. Pull request runs only read the release. If the release is missing or
+# built with another toolchain, the seed falls back to the newest compatible earlier
+# run; explicit run ids remain available for recovery and reproducibility.
+#
+# The package-signing private key is never stored in the release or in artifacts: runs
+# that rebuild packages read it from the LEX_PKG_SIGNING_KEY Actions secret.
 
 on:
   pull_request:
@@ -58,6 +64,10 @@ on:
           - both
           - compile
         default: auto
+      publish_cache:
+        description: "Publish this run's package set to the lex-pkg-cache release after UEFI validation passes. Only honoured on main; pushes to main always publish."
+        type: boolean
+        default: false
       reuse_run_id:
         description: "Optional recovery/reproducibility seed. Leave empty to let the pipeline pick the newest compatible run. Any id given here must have a complete package artifact (state manifest + public verification key) built with the same toolchain and host tools."
         type: string
@@ -79,6 +89,11 @@ jobs:
     name: Restore cached packages and build Lex images
     outputs:
       mode: ${{ steps.reuse.outputs.mode }}
+      publish: ${{ steps.publish-decision.outputs.publish }}
+      toolchain: ${{ steps.package-compiled.outputs.toolchain }}
+      toolchain_fp: ${{ steps.fp.outputs.toolchain }}
+      tools_fp: ${{ steps.fp.outputs.tools }}
+      recipes_fp: ${{ steps.fp.outputs.recipes }}
     # Adding an unrelated label must not start a multi-hour build.
     if: ${{ github.event.action != 'labeled' || startsWith(github.event.label.name, 'reuse-run-') }}
     runs-on: ubuntu-24.04
@@ -123,11 +138,11 @@ jobs:
             echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
           } >> "$GITHUB_ENV"
 
-      # Priority: explicit workflow input -> PR reuse-run label -> newest fully green run.
-      # Ordinary pull requests never name a run id: the selector picks the newest run that
-      # finished completely green (images built, every UEFI boot passed) and uploaded a
-      # complete package set with a matching toolchain. Only when no green run is usable
-      # does it fall back, with a warning, to the newest compatible run.
+      # Priority: explicit workflow input -> PR reuse-run label -> package release ->
+      # newest fully green run. Ordinary pull requests never name a run id: the selector
+      # takes the lex-pkg-cache release when it matches this toolchain, and otherwise falls
+      # back to the newest run that finished completely green, then (with a warning) to the
+      # newest compatible run.
       # A recipe or host-tools change downgrades the run to mode=both, so only stale
       # packages rebuild.
       - name: Select earlier run to reuse
@@ -201,8 +216,21 @@ jobs:
           github-token: ${{ github.token }}
           path: reuse-toolchain
 
+      # The release carries the prefix too, so a runner with no Actions cache hit does not
+      # rebuild the cross compiler. A missing or mismatching asset is not fatal here: the
+      # build simply produces the prefix itself, as it does with no seed at all.
+      - name: Download toolchain prefix from the package release
+        id: release-toolchain
+        if: ${{ steps.reuse.outputs.release == 'true' && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-release-cache.sh fetch toolchain reuse-toolchain
+
       - name: Restore matching toolchain prefix
-        if: ${{ steps.reuse.outputs.run_id != '' && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        if: ${{ steps.cache-toolchain.outputs.cache-hit != 'true' && (steps.reuse.outputs.run_id != '' || steps.release-toolchain.outcome == 'success') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -268,8 +296,39 @@ jobs:
           .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
           rm -rf reuse-packages
 
-      # mode=both compiles packages, so it needs the signing key. The key is deliberately
-      # never published with the package artifact; it only lives in the Actions cache.
+      # The package release is the primary seed: it replaces whatever the Actions cache
+      # restored above, so every run starts from the same validated package set.
+      - name: Restore compiled packages from the package release
+        id: restore-release
+        if: ${{ steps.reuse.outputs.release == 'true' && steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-release-cache.sh fetch packages reuse-packages
+          .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
+          rm -rf reuse-packages
+
+      # Restoring a package set removes any private key, and the release never holds one, so
+      # a run that rebuilds packages installs it from the Actions secret. Secrets are not
+      # available to pull requests from forks; those runs can only assemble frozen packages.
+      - name: Install package signing key
+        if: ${{ steps.reuse.outputs.mode == 'both' }}
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.LEX_PKG_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          if [[ -n "$SIGNING_KEY" ]]; then
+            install -d -m 700 build/build
+            (umask 077; printf '%s\n' "$SIGNING_KEY" > build/build/id_ed25519.toml)
+            ci_note "package signing key installed from the LEX_PKG_SIGNING_KEY secret"
+          fi
+
       - name: Check the package cache can sign new packages
         if: ${{ steps.reuse.outputs.mode == 'both' }}
         shell: bash
@@ -277,8 +336,8 @@ jobs:
           set -euo pipefail
           source .github/scripts/ci-lib.sh
           if [[ ! -f build/build/id_ed25519.toml ]]; then
-            ci_fail "mode=both must sign rebuilt packages, but the package cache holds no signing key"
-            ci_fail "Seed the cache with a mode=compile run on main, or dispatch this pipeline with mode=iso to reuse frozen packages"
+            ci_fail "mode=both must sign rebuilt packages, but no signing key is available"
+            ci_fail "Add the package-signing private key (id_ed25519.toml) as the LEX_PKG_SIGNING_KEY Actions secret; pull requests from forks cannot read it, so they can only run mode=iso"
             exit 1
           fi
 
@@ -304,7 +363,10 @@ jobs:
           ((packages > 0)) || { ci_fail "Restored package repository is empty"; exit 1; }
           ci_note "frozen package set: $packages compiled packages; recipe compilation is disabled"
 
-      - name: Compile all recipes
+      # Incremental build: the restored package set is the starting point, `validate` drops
+      # only the packages whose inputs changed, and cook rebuilds exactly those. Everything
+      # else is reused as restored. mode=iso skips this step entirely.
+      - name: Build packages that changed since the restored cache
         id: compile
         if: ${{ steps.reuse.outputs.mode != 'iso' }}
         shell: bash
@@ -339,7 +401,7 @@ jobs:
               exit 1
             fi
           done
-          ci_note "all recipes compiled"
+          ci_note "package set is current: stale packages rebuilt, the rest reused from the restored cache"
 
       # Stamp every package completed in this run, including when a later recipe failed, so
       # finished work survives in the cache. Packages cook did not finish have no stamp.
@@ -423,6 +485,29 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
+
+      # Publish only a package set that is about to pass UEFI validation on main: pushes to
+      # main always, manual runs on main when asked. Pull requests never write the release.
+      # A run that reused the release unchanged has nothing new to publish.
+      - name: Decide whether to publish the package cache
+        id: publish-decision
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PACKAGED: ${{ steps.package-compiled.outcome }}
+          MODE: ${{ steps.reuse.outputs.mode }}
+          FROM_RELEASE: ${{ steps.reuse.outputs.release }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          WANT: ${{ github.event.inputs.publish_cache }}
+        run: |
+          publish=false
+          if [[ "$PACKAGED" == success && "$REF" == refs/heads/main && "$MODE" != compile ]]; then
+            if [[ "$EVENT" == push || ( "$EVENT" == workflow_dispatch && "$WANT" == true ) ]]; then
+              if [[ "$MODE" == both || "$FROM_RELEASE" != true ]]; then publish=true; fi
+            fi
+          fi
+          echo "publish=$publish" >>"$GITHUB_OUTPUT"
 
       - name: Remove packaged archives
         if: always()
@@ -609,7 +694,7 @@ jobs:
           [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || exit 0
           packages="$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
           reused="frozen package set"
-          [[ "${MODE:-}" == both ]] && reused="restored packages plus incremental compile"
+          [[ "${MODE:-}" == both ]] && reused="restored packages plus incremental build of changed packages"
           {
             echo "### Lex ISO pipeline"
             echo
@@ -619,7 +704,7 @@ jobs:
             echo "| Package seed | ${SEED_RUN:-none} (${SEED_SOURCE:-n/a}) |"
             echo "| Seed decision | ${SEED_REASON:-n/a} |"
             echo "| Compiled packages | ${packages:-0} |"
-            echo "| Recipe compile | ${COMPILE_RESULT:-skipped} |"
+            echo "| Incremental package build | ${COMPILE_RESULT:-skipped} |"
             echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
             echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
             echo "| Installed disk image | ${DISK_RESULT:-skipped} |"
@@ -651,11 +736,62 @@ jobs:
       contents: read
     uses: ./.github/workflows/iso-qemu-validation.yml
 
+  # Writes the validated package set back to the rolling release. Runs only after the
+  # images built and every UEFI boot passed, serialised so concurrent main runs cannot
+  # interleave their uploads. The only job with write access to repository contents.
+  publish-package-cache:
+    name: Publish package cache release
+    needs: [build-isos, validate]
+    if: ${{ needs.build-isos.result == 'success' && needs.validate.result == 'success' && needs.build-isos.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: lex-pkg-cache-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download compiled packages from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-compiled-packages
+          path: publish-in/packages
+
+      - name: Download toolchain prefix from this run
+        if: ${{ needs.build-isos.outputs.toolchain == '1' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          path: publish-in/toolchain
+
+      - name: Publish to the lex-pkg-cache release
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TOOLCHAIN_FP: ${{ needs.build-isos.outputs.toolchain_fp }}
+          TOOLS_FP: ${{ needs.build-isos.outputs.tools_fp }}
+          RECIPES_FP: ${{ needs.build-isos.outputs.recipes_fp }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-pkg-cache.sh verify-archive publish-in/packages/lex-compiled-packages.tar.zst
+          args=(publish-in/packages/lex-compiled-packages.tar.zst)
+          if [[ -f publish-in/toolchain/lex-toolchain-prefix.tar.zst ]]; then
+            args+=(publish-in/toolchain/lex-toolchain-prefix.tar.zst)
+          fi
+          .github/scripts/ci-release-cache.sh publish "${args[@]}"
+
   # The one status to look at (and to require): fails when the build failed, validation
   # failed, or validation was skipped even though images were supposed to be built.
   result:
     name: ISO pipeline result
-    needs: [build-isos, validate]
+    needs: [build-isos, validate, publish-package-cache]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -665,6 +801,7 @@ jobs:
         env:
           BUILD_RESULT: ${{ needs.build-isos.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
+          PUBLISH_RESULT: ${{ needs.publish-package-cache.result }}
           MODE: ${{ needs.build-isos.outputs.mode }}
           EVENT_ACTION: ${{ github.event.action }}
         run: |
@@ -681,6 +818,9 @@ jobs:
           fi
           if [[ "$VALIDATE_RESULT" != success ]]; then
             echo "::error::UEFI validation did not succeed ($VALIDATE_RESULT)"; exit 1
+          fi
+          if [[ "$PUBLISH_RESULT" == failure ]]; then
+            echo "::error::Images are valid, but publishing the package cache release failed"; exit 1
           fi
           echo "::notice::Images built and every UEFI boot validation passed"
 

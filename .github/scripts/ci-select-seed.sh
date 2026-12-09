@@ -4,7 +4,9 @@
 # Priority:
 #   1. explicit workflow_dispatch run id (recovery / reproducibility)
 #   2. reuse-run-<id> pull request label
-#   3. newest fully green run (workflow conclusion success) with a complete,
+#   3. the rolling package release (tag lex-pkg-cache, see ci-release-cache.sh), published
+#      only after a green UEFI validation on main
+#   4. newest fully green run (workflow conclusion success) with a complete,
 #      fingerprint-compatible package set; if none exists, the newest completed run with
 #      such a package set (ordinary pull requests never need to name a run id)
 #
@@ -22,7 +24,8 @@
 #   INPUT_RUN_ID, INPUT_MODE, PR_LABELS    workflow inputs and labels
 #   SEED_RUNS_JSON, SEED_ARTIFACTS_DIR     optional offline fixtures for tests
 #
-# Outputs (via ci_output): run_id, mode, source, reason
+# Outputs (via ci_output): run_id, mode, source, reason, release (true when the seed is
+# the package release rather than an earlier run's artifacts)
 
 set -euo pipefail
 # shellcheck source=ci-lib.sh
@@ -109,7 +112,8 @@ seed_status() { # seed_status RUN_ID -> "fingerprints|reason"; prints nothing us
   fi
 }
 
-emit() { # emit RUN_ID MODE SOURCE REASON
+emit() { # emit RUN_ID MODE SOURCE REASON [RELEASE]
+  ci_output release "${5:-false}"
   ci_output run_id "$1"
   ci_output mode "$2"
   ci_output source "$3"
@@ -162,7 +166,37 @@ if [[ "$requested_mode" == compile ]]; then
   exit 0
 fi
 
-# Default seed: the newest run that finished completely green (its overall conclusion is
+# The package release is the preferred default: it only ever holds a package set that was
+# built and passed UEFI validation on main, and it does not expire like artifacts do.
+# A foreign toolchain, a missing release or an unreadable manifest falls through to the
+# older run-artifact seeds below.
+release_seed() {
+  local manifest toolchain tools recipes mode reason
+  manifest="$("$(dirname "${BASH_SOURCE[0]}")/ci-release-cache.sh" manifest 2>/dev/null)" || return 1
+  toolchain="$(jq -r '.toolchain_fp // empty' <<<"$manifest")"
+  tools="$(jq -r '.tools_fp // empty' <<<"$manifest")"
+  recipes="$(jq -r '.recipes_fp // empty' <<<"$manifest")"
+  if [[ -z "$toolchain" || "$toolchain" != "${TOOLCHAIN_FP:-}" ]]; then
+    ci_warn "package release was built with a different toolchain; ignoring it"
+    return 1
+  fi
+  mode="${requested_mode:-}"
+  if [[ -z "$mode" ]]; then
+    if [[ "$recipes" == "${RECIPES_FP:-}" && "$tools" == "${TOOLS_FP:-}" ]]; then
+      mode=iso
+      reason="package release matches this checkout; nothing to rebuild"
+    else
+      mode=both
+      reason="package release restored; only packages whose inputs changed are rebuilt"
+    fi
+  else
+    reason="requested explicitly"
+  fi
+  emit "" "$mode" "package release" "$reason" true
+}
+if release_seed; then exit 0; fi
+
+# Next: the newest run that finished completely green (its overall conclusion is
 # success, so the images were built and every UEFI boot passed) and whose fingerprints are
 # compatible. Only when no green run is usable does selection fall back to the newest run
 # that merely left a complete, compatible package set (for example a UEFI-only failure),

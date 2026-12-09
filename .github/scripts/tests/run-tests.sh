@@ -265,7 +265,7 @@ printf 'Toolchain fingerprint: tcNew\nHost tools fingerprint: tlNew\nRecipes fin
 printf 'Toolchain fingerprint: tcOld\nHost tools fingerprint: tlOld\nRecipes fingerprint: rfOld\n' >"$SEEDS/100/BUILD-INFO.txt"
 select_seed() { # select_seed ENV... -- runs the selector with the offline fixtures
   env REPO=triontechno/trion CURRENT_RUN_ID=999 TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew \
-    RECIPES_FP=rfNew SEED_RUNS_JSON="$SEEDS/runs.json" SEED_ARTIFACTS_DIR="$SEEDS" \
+    RECIPES_FP=rfNew SEED_RUNS_JSON="$SEEDS/runs.json" SEED_ARTIFACTS_DIR="$SEEDS" GH_BIN=/bin/false \
     GITHUB_OUTPUT="$WORK/seed-out.txt" "$@" "$SEED" >"$WORK/out.txt" 2>&1
 }
 : >"$WORK/seed-out.txt"
@@ -306,7 +306,7 @@ for id in 400 350; do
 done
 select_green() {
   env REPO=triontechno/trion CURRENT_RUN_ID=999 TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew \
-    RECIPES_FP=rfNew SEED_RUNS_JSON="$GREEN/runs.json" SEED_ARTIFACTS_DIR="$GREEN" \
+    RECIPES_FP=rfNew SEED_RUNS_JSON="$GREEN/runs.json" SEED_ARTIFACTS_DIR="$GREEN" GH_BIN=/bin/false \
     GITHUB_OUTPUT="$WORK/seed-out.txt" "$@" "$SEED" >"$WORK/out.txt" 2>&1
 }
 : >"$WORK/seed-out.txt"
@@ -318,6 +318,116 @@ printf '{"workflow_runs":[{"id":400,"conclusion":"failure"},{"id":350,"conclusio
 expect_rc "seed: with no green run the newest compatible run is used" 0 select_green
 expect_grep "seed: fallback picks the newest compatible run" '^run_id=400$' "$WORK/seed-out.txt"
 expect_grep "seed: fallback to a non-green run is announced" 'no fully green run' "$WORK/out.txt"
+
+echo "== package release cache"
+REL="$WORK/release"; mkdir -p "$REL/assets" "$WORK/relbin"
+cat >"$WORK/relbin/gh" <<'STUB'
+#!/usr/bin/env bash
+# Minimal offline stand-in for `gh release ...`, backed by a directory ($STUB_RELEASE).
+sub="$1 $2"; shift 2
+tag="$1"; shift || true
+case "$sub" in
+  "release view")
+    [[ -f "$STUB_RELEASE/exists" ]] || exit 1
+    if [[ "$*" == *"--json assets"* ]]; then ls "$STUB_RELEASE/assets"; fi ;;
+  "release create") touch "$STUB_RELEASE/exists" ;;
+  "release upload")
+    file="$1"; [[ -f "$STUB_RELEASE/exists" ]] || exit 1
+    cp -f "$file" "$STUB_RELEASE/assets/$(basename "$file")" ;;
+  "release download")
+    pattern="" dir=""
+    while (($#)); do case "$1" in --pattern) pattern="$2"; shift ;; --dir) dir="$2"; shift ;; esac; shift; done
+    [[ -f "$STUB_RELEASE/assets/$pattern" ]] || exit 1
+    cp -f "$STUB_RELEASE/assets/$pattern" "$dir/$pattern" ;;
+  "release delete-asset") rm -f "$STUB_RELEASE/assets/$1" ;;
+  *) exit 2 ;;
+esac
+STUB
+chmod +x "$WORK/relbin/gh"
+rel() { env REPO=triontechno/trion GH_BIN="$WORK/relbin/gh" STUB_RELEASE="$REL" GH_TOKEN=x \
+  TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew RECIPES_FP=rfNew GITHUB_SHA=aaaa GITHUB_RUN_ID=7 "$@"; }
+RELC="$SCRIPTS/ci-release-cache.sh"
+printf 'packages-one' >"$WORK/pk1.tar.zst"
+printf 'prefix-one' >"$WORK/tc1.tar.zst"
+printf 'packages-two' >"$WORK/pk2.tar.zst"
+expect_rc "release: no release means no manifest" 1 rel "$RELC" manifest
+expect_rc "release: first publish creates the release" 0 rel "$RELC" publish "$WORK/pk1.tar.zst" "$WORK/tc1.tar.zst"
+expect_rc "release: manifest is readable after publish" 0 rel "$RELC" manifest
+rel "$RELC" manifest >"$WORK/manifest.json" 2>/dev/null
+[[ "$(jq -r .toolchain_fp "$WORK/manifest.json")" == tcNew && "$(jq -r .toolchain.fingerprint "$WORK/manifest.json")" == tcNew ]] && ok "release: manifest records the fingerprints" || bad "release: manifest fingerprints wrong"
+expect_rc "release: fetch downloads a verified package archive" 0 rel "$RELC" fetch packages "$WORK/dl"
+[[ "$(cat "$WORK/dl/lex-compiled-packages.tar.zst")" == packages-one ]] && ok "release: fetched archive is the published one" || bad "release: fetched archive differs"
+expect_rc "release: fetch downloads the toolchain asset" 0 rel "$RELC" fetch toolchain "$WORK/dl"
+# Second publish without a toolchain keeps the compatible one and drops the superseded archive.
+expect_rc "release: publish without a toolchain succeeds" 0 rel "$RELC" publish "$WORK/pk2.tar.zst"
+[[ "$(rel "$RELC" manifest 2>/dev/null | jq -r '.toolchain.name')" == "$(jq -r .toolchain.name "$WORK/manifest.json")" ]] && ok "release: a compatible toolchain asset is kept" || bad "release: toolchain asset was lost"
+[[ "$(ls "$REL/assets" | grep -c '^lex-compiled-packages-')" == 1 ]] && ok "release: the superseded package archive is deleted" || bad "release: stale package archive survived"
+rel "$RELC" fetch packages "$WORK/dl2" >/dev/null 2>&1
+[[ "$(cat "$WORK/dl2/lex-compiled-packages.tar.zst")" == packages-two ]] && ok "release: fetch returns the newest package set" || bad "release: fetch returned an old package set"
+# A corrupted asset must never be restored.
+asset="$(rel "$RELC" manifest 2>/dev/null | jq -r .packages.name)"
+printf 'tampered' >"$REL/assets/$asset"
+expect_rc "release: a tampered asset is rejected" 1 rel "$RELC" fetch packages "$WORK/dl3"
+expect_grep "release: tampering names the sha256 check" 'sha256' "$WORK/out.txt"
+expect_rc "release: usage error on unknown command" 2 rel "$RELC" frobnicate
+
+# Seed selection prefers the release, but never across toolchains.
+rel "$RELC" publish "$WORK/pk2.tar.zst" >/dev/null 2>&1
+select_release() {
+  env REPO=triontechno/trion CURRENT_RUN_ID=999 TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew RECIPES_FP=rfNew \
+    SEED_RUNS_JSON="$SEEDS/runs.json" SEED_ARTIFACTS_DIR="$SEEDS" GH_BIN="$WORK/relbin/gh" \
+    STUB_RELEASE="$REL" GITHUB_OUTPUT="$WORK/seed-out.txt" GH_TOKEN=x "$@" "$SEED" >"$WORK/out.txt" 2>&1
+}
+: >"$WORK/seed-out.txt"
+expect_rc "seed: the package release is used when it matches" 0 select_release
+expect_grep "seed: a matching release is frozen" '^mode=iso$' "$WORK/seed-out.txt"
+expect_grep "seed: the release seed is flagged" '^release=true$' "$WORK/seed-out.txt"
+expect_grep "seed: the release beats run artifacts" '^source=package release$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: changed recipes rebuild incrementally from the release" 0 select_release RECIPES_FP=rfChanged
+expect_grep "seed: changed recipes use mode=both on the release" '^mode=both$' "$WORK/seed-out.txt"
+expect_grep "seed: changed recipes still seed from the release" '^release=true$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: a release from another toolchain is ignored" 0 select_release TOOLCHAIN_FP=tcOther TOOLS_FP=tlOther
+expect_grep "seed: a foreign release is not used" '^release=false$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: an explicit run id still wins over the release" 0 select_release INPUT_RUN_ID=200
+expect_grep "seed: the explicit run is used" '^run_id=200$' "$WORK/seed-out.txt"
+expect_grep "seed: an explicit run is not flagged as the release" '^release=false$' "$WORK/seed-out.txt"
+
+# The workflow must only let main publish, and only through the isolated job.
+publish_wiring_check() {
+  python3 - "$SCRIPTS/../workflows/lex-iso-builder.yml" <<'PY'
+import re, sys
+
+workflow = open(sys.argv[1]).read()
+problems = []
+head = workflow.split("\njobs:\n", 1)[0]
+if not re.search(r"^permissions:\n  contents: read", head, re.MULTILINE):
+    problems.append("workflow-level permissions are not read-only")
+jobs = re.split(r"^  (?=[a-z][a-z-]*:\n)", workflow.split("\njobs:\n", 1)[1], flags=re.MULTILINE)
+writers = [j.split(":", 1)[0] for j in jobs if "contents: write" in j]
+if writers != ["publish-package-cache"]:
+    problems.append(f"contents: write must belong to publish-package-cache only, found {writers}")
+publish = next((j for j in jobs if j.startswith("publish-package-cache:")), "")
+for needle in ("needs.validate.result == 'success'", "outputs.publish == 'true'"):
+    if needle not in publish:
+        problems.append(f"publish job is not gated on {needle}")
+decision = workflow.split("- name: Decide whether to publish the package cache", 1)[1].split("- name: ", 1)[0]
+if "refs/heads/main" not in decision:
+    problems.append("publication is not restricted to main")
+if "pull_request" in decision.replace("Pull requests never", ""):
+    problems.append("publication decision mentions pull_request events")
+if "secrets.LEX_PKG_SIGNING_KEY" not in workflow:
+    problems.append("the signing key is not read from the LEX_PKG_SIGNING_KEY secret")
+if "Compile all recipes" in workflow:
+    problems.append("the old full-compile step is still present")
+if problems:
+    print("; ".join(problems))
+    sys.exit(1)
+PY
+}
+expect_rc "only the main-gated publish job can write the release" 0 publish_wiring_check
 
 echo "== package cache path lists"
 # actions/cache derives its version hash from the path list, so a path present in only one
