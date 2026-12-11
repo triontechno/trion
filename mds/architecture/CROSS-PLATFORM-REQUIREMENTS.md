@@ -1,87 +1,83 @@
 # LEX OS — Cross-Platform Strengths and Corrected Trade-offs
 
-**Status:** Product and architecture requirements derived from the supplied comparison  
-**Source:** User-provided macOS 27 Golden Gate vs. Windows 11 Version 26H2 comparison, received 2026-11-25.
-
-This document translates the supplied comparison into LEX requirements. It does not independently certify release dates, market statistics, benchmarks or feature availability. Verify claims before relying on them for implementation decisions.
+**Status:** Product and architecture requirements  
+**Purpose:** Translate cross-platform product goals into LEX requirements; this document is not a certification of third-party claims.
 
 ## 1. Product rule
 
-LEX will not clone macOS or Windows and will not become a catalogue of copied features. It will adopt the strongest user outcomes from both platforms, implement them through LEX's own architecture, and correct recurring trade-offs.
+LEX will not clone Windows, macOS or FlowOS. It will adopt useful user outcomes and implement them through LEX's own architecture.
 
-**Target:** macOS-level integration and polish combined with Windows-level breadth, control, compatibility, gaming and hardware freedom—without avoidable advertising, bloat, fragmentation, forced cloud dependence or inconsistent UX.
+**Target:** macOS-level integration and polish combined with Windows-level breadth, control, compatibility, gaming and hardware freedom—without avoidable advertising, bloat, forced cloud dependence or inconsistent UX.
 
-All requirements remain subject to LEX's adaptive binary/ternary architecture, correctness-first policy, explicit boundaries, conservative capability detection and measured benefits.
+LEX's FlowOS-inspired direction is a fully integrated desktop and built-in app compatibility experience. It is not a virtual-machine manager or a frontend for guest operating systems.
 
 ## 2. Strengths to adopt
 
-| Area | macOS strength in source | Windows strength in source | LEX requirement |
-|---|---|---|---|
-| Hardware/software | Tight vertical integration | Broad OEM and component choice | Cohesive hardware abstraction with certified reference profiles, while keeping hardware replaceable and vendor-neutral |
-| Gaming/graphics | Strong native graphics on supported hardware | Broad game catalogue, DirectX, discrete GPU choice and anti-cheat support | First-class graphics APIs, GPU drivers, game runtime compatibility, controller/audio support and low-latency scheduling |
-| Window productivity | Consistent visual language | Fast snapping, multi-monitor workflows and flexible taskbar | Snap layouts, zones, tiling, keyboard navigation, multi-monitor restore and configurable panels |
-| Search | Contextual system search and actions | Broad local search and configurable web results | Fast local-first search, previews, filters, typo tolerance and explicit web-search controls |
-| AI/automation | OS-level assistant actions and shortcuts | Enterprise agent/developer integrations | Model-neutral, permission-gated automation; local-first execution; auditable actions; approval for sensitive operations |
-| Bundled apps | Offline-capable creative/productivity apps without ads | Broad legacy/professional software catalogue | Useful offline first-party suite; no ads; open formats; install/uninstall control |
-| Continuity | Smooth same-vendor continuity | Android and mixed-device integration | Cross-vendor pairing, transfer, notifications, clipboard/session handoff and phone integration |
-| File management | Consistent Finder experience | Broad Explorer/archive integration | Fast file manager with tabs, batch operations, archives, metadata, previews, network shares and recovery |
-| Security | Integrated platform security and consistent defaults | Enterprise controls, identity options and telemetry | Secure defaults plus granular controls, capability permissions and transparent audit events |
-| Authentication | Convenient supported biometrics | Face, fingerprint, PIN and external sensors | Pluggable authentication, biometrics where supported, secure PIN/passkey fallback and accessibility alternatives |
-| Development | Unix/POSIX tools and native toolchains | .NET, IDE and Linux-container ecosystem | Native developer tools, containers/VMs, reproducible builds, debugging and broad toolchain support |
-| Backup/recovery | Local-first setup, snapshots and migration | Point-in-time and enterprise restore | Versioned snapshots, rollback, full-system recovery, migration and optional encrypted cloud backup |
-| Customization | Consistent system-wide design | Hardware, shell, taskbar and theme flexibility | Deep customization without breaking accessibility, consistency, security or updates |
+| Area | LEX requirement |
+|---|---|
+| Hardware/software | Cohesive vendor-neutral hardware abstraction with tested reference profiles |
+| Gaming/graphics | GPU drivers, graphics APIs, game runtime compatibility, controller/audio support and low-latency scheduling |
+| Window productivity | Snap layouts, zones, tiling, multi-monitor workflows and configurable taskbar |
+| Search | Fast local-first search, previews, filters, typo tolerance and explicit web-search controls |
+| AI/automation | Permission-gated automation, local-first execution and auditable actions |
+| Bundled apps | Useful offline first-party suite, no ads, open formats and install/uninstall control |
+| Continuity | Cross-vendor pairing, transfer, notifications and clipboard/session handoff |
+| File management | Tabs, batch operations, archives, metadata, previews, network shares and recovery |
+| Security | Secure defaults, granular capability permissions and transparent audit events |
+| Customization | Deep customization without breaking accessibility, consistency, security or updates |
+| Desktop design | Original Liquid Glass-inspired surfaces over real nature photography, with reduced-effects fallback |
+| Application access | Unified discovery/store and double-click launch for declared compatible app types |
 
-## 3. Weaknesses to correct—not reproduce
+## 3. Built-in compatibility rule
 
-| Observed weakness | LEX correction | Acceptance condition |
+**LEX will not use virtualization to provide application support.** No hypervisor, VM, guest OS or virtualized Windows/macOS/Android/Linux installation is part of the compatibility architecture.
+
+Compatibility is implemented inside LEX through native executable loaders, ABI/API compatibility services, system-call and framework implementations, runtime libraries, package integration and shared process/security/resource management.
+
+- **Linux:** native ELF/POSIX compatibility services for declared interfaces; no Linux guest.
+- **Windows:** built-in PE loader and Win32/NT user-mode API compatibility cohorts; no Windows guest.
+- **Android:** integrated package/framework runtime and lifecycle services; no Android guest OS.
+- **macOS:** experimental Mach-O/Darwin compatibility research; respect licensing and proprietary framework limits.
+
+Successful file parsing or process creation alone does not establish application compatibility. Publish app-specific test status and API coverage. Preserve original app files and do not revive the retired TIR/TRIONEX application translator.
+
+## 4. Memory and performance profiles
+
+- **512 MB RAM:** minimum target for the featured desktop profile.
+- **2 GB RAM:** target for the full-featured desktop profile.
+- **Any RAM amount:** scale profiles to available memory with no arbitrary upper limit; provide a minimal/boot/recovery profile below 512 MB where hardware and kernel constraints permit.
+- Do not imply every application or compatibility runtime runs at every memory size.
+- Measure boot, idle desktop, compositor, app launch, runtime overhead, peak working set, energy and thermal behavior on named reference hardware.
+- Degrade optional blur, animation, indexing and background services before compromising security or core usability.
+
+## 5. Weaknesses to correct—not reproduce
+
+| Weakness | LEX correction | Acceptance condition |
 |---|---|---|
-| Vendor-locked hardware and limited upgrades | Hardware abstraction, modular components and documented drivers | No single-OEM dependency; hardware support reported honestly |
-| Narrow game/app compatibility | Broad native ABI and compatibility strategy; graphics APIs | Per-app status explicit; no anti-cheat claims without trusted driver support |
-| Fragmented UI and legacy dark-mode gaps | One design system and shared controls | Settings, dialogs, notifications and apps follow the active theme |
-| Ads and preinstalled bloat | No advertising; clean installation; optional components | No sponsored placement, ad telemetry or undeletable promotional apps |
-| Forced cloud/account dependency | Local account and offline setup; cloud opt-in | Core operation, local backup and recovery work offline |
-| Driver instability and risky updates | Signed driver policy, staged rollout, snapshots and rollback | Failed updates recover without destructive reinstall |
-| Heavy or subscription-gated bundled apps | Small, efficient, offline-capable native apps | Idle resource use measured; basic local functions do not require subscriptions |
-| Same-vendor-only continuity | Standards-based device bridge | Supported peers are not excluded by brand |
-| Weak AI system control or opaque restrictions | Documented action API with scoped permissions and audit | AI cannot silently change settings or access private data |
-| Non-removable or over-gated AI models | Model choice, resource-aware deployment and disable/remove controls | AI optional; disabled AI has no meaningful background cost |
-| File manager sluggishness or missing power features | Async indexing, virtualized views, batch operations and cancellation | Large directories remain responsive; operations recoverable |
-| Limited biometric options | Provider-based authentication | Keyboard/accessibility fallback always available |
+| Vendor-locked hardware | Hardware abstraction and documented drivers | No single-OEM dependency |
+| Narrow app/game compatibility | Native ABI and built-in compatibility services | Per-app status explicit and tested |
+| Fragmented UI | One design system and shared controls | System surfaces follow theme/accessibility contracts |
+| Ads and preinstalled bloat | No advertising; clean installation | No sponsored placement or undeletable promotional apps |
+| Forced cloud dependency | Local account and offline setup | Core operation and recovery work offline |
+| Driver instability | Signed drivers, staged rollout and rollback | Failed updates recover |
+| Heavy background services | Resource budgets and adaptive profiles | Idle resource use measured |
+| Opaque AI actions | Documented action API with scoped permissions | AI cannot silently elevate or access private data |
 
-## 4. Cross-cutting requirements
+## 6. Cross-cutting requirements
 
-1. **No ads in the OS.** Search, launcher, lock screen, notifications and bundled apps are never advertising inventory.
-2. **Local-first.** Setup, files, search, settings, applications, backup and recovery work offline. Network and AI features are opt-in.
-3. **User ownership.** Users can install, remove, replace and configure system applications where safe. No forced vendor account.
-4. **Performance budgets.** Measure boot, idle RAM/CPU, app launch, search latency, file operations, update time, battery/energy and gaming latency on reference hardware.
-5. **Consistency.** One design system, accessibility contract, keyboard model, theming engine and settings architecture.
-6. **Security by construction.** Least privilege, signed packages/drivers, scoped permissions, secure update/rollback and transparent audit events.
-7. **Hardware breadth.** Vendor-neutral interfaces; actual device capabilities, not assumptions; verified fallback paths.
-8. **Interoperability.** Prefer open formats, documented APIs and standards-based protocols.
-9. **Honest compatibility.** Publish per-app/device levels; never label a limited loader as full compatibility.
-10. **Adaptive computing.** Use binary, ternary or hybrid representations only when supported, correct and beneficial after total-cost measurement.
-
-## 5. Roadmap ownership
-
-- **Phase 3 — Core platform:** hardware/driver model, device discovery, storage, networking, package/update/recovery, security and performance.
-- **Phase 4 — Application and gaming ecosystem:** graphics, native SDK/apps, compatibility runtimes, developer tools, distribution, peripherals and device protocols.
-- **Phase 5 — Intelligent and connected OS:** local-first AI, search/actions, automation, continuity and privacy controls.
-- **Phase 6 — Desktop experience:** shell, window manager, file manager UX, launcher, settings, notifications, accessibility, theming and final interaction design.
-- **Phase 7 — LEX Native AI:** TRION-owned OS-level assistant, local inference runtime, model lifecycle, permissioned system actions, local context and bounded automation; no TRION-operated AI servers in the initial architecture.
-
-## 6. Guardrails
-
-- Do not copy proprietary code, assets, branding or undocumented APIs.
-- Do not promise universal game compatibility or kernel anti-cheat support.
-- Do not assume every machine has an NPU or can run large models locally.
-- Do not require cloud services for core OS operation.
-- Do not sacrifice security, stability or accessibility to imitate a feature.
-- Do not call packed ternary data physical ternary memory or claim gains without reproducible benchmarks.
-- Do not revive the retired application translator or TRIONEX path.
-- Do not reintroduce PackSense.
+1. No ads in the OS.
+2. Local-first setup, files, search, settings, apps, backup and recovery.
+3. User ownership: install, remove and configure apps where safe.
+4. Measured performance and memory budgets for each supported profile.
+5. One design system, accessibility contract, keyboard model and theming engine.
+6. Security by construction: least privilege, signed packages, scoped permissions and recoverable updates.
+7. Hardware support based on actual capability detection and tests.
+8. Open formats, documented APIs and standards-based protocols.
+9. Honest app/device compatibility claims.
+10. Adaptive binary/ternary representations only when supported, correct and beneficial.
 
 ## 7. Evidence policy
 
-The supplied comparison is a feature-discovery source, not a benchmark authority. Reproduce claimed performance or compatibility advantages on documented hardware before adopting them. Record workload, configuration, variance, resource use and failure modes.
+Treat marketing claims and feature demonstrations as discovery inputs, not proof of LEX feasibility. Reproduce performance and compatibility claims on documented hardware before adopting them. Record workload, configuration, variance, resource use, API coverage and failure modes.
 
-Every feature proposal must identify the user problem, platform strength/weakness addressed, LEX mechanism, security/privacy/accessibility impact, dependencies, phase owner, measurable acceptance criteria and fallback behavior.
+Every feature proposal must identify user problem, mechanism, security/privacy/accessibility impact, dependencies, phase owner, measurable acceptance criteria and fallback behavior.
