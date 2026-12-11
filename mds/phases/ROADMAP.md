@@ -3,6 +3,7 @@
 **Status:** Consolidated proposed roadmap for execution  
 **Architecture:** ../architecture/TRION-ARCHITECTURE.md  
 **Decision record:** ../decisions/TRION-DECISION-LOG.md  
+**FlowOS / Phase 8 decisions:** ../decisions/PHASE6A-PHASE8-DECISIONS.md
 **Cross-platform requirements:** ../architecture/CROSS-PLATFORM-REQUIREMENTS.md
 
 ## 1. End-state vision
