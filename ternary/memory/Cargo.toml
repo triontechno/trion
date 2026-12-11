@@ -2,7 +2,7 @@
 name = "trion-ternary-memory"
 version = "0.1.0"
 edition = "2024"
-description = "Checked packed balanced-ternary logical memory for TRION"
+description = "Checked packed balanced-ternary logical memory for LEX"
 license = "MIT"
 
 [lib]

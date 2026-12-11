@@ -32,11 +32,11 @@ each have their own supply of methods.
 
 If Ion had to follow POSIX specifications, it wouldn't be half the shell that it is today, and
 there'd be no solid reason to use Ion over any other existing shell, given that it'd basically be
-the same as every other POSIX shell. Redox OS itself doesn't follow POSIX specifications, and
-neither does it require a POSIX shell for developing Redox's userspace. It's therefore not meant
+the same as every other POSIX shell. Lex OS itself doesn't follow POSIX specifications, and
+neither does it require a POSIX shell for developing Lex's userspace. It's therefore not meant
 to be used as a drop-in replacement for Dash or Bash. You should retain Dash/Bash on your system
 for execution of Dash/Bash scripts, but you're free to write new scripts for Ion, or use Ion as
-the interactive shell for your user session. Redox OS, for example, also contains Dash for
+the interactive shell for your user session. Lex OS, for example, also contains Dash for
 compatibility with software that depends on POSIX scripts.
 
 That said, Ion's foundations are heavily inspired by POSIX shell syntax. If you have experience

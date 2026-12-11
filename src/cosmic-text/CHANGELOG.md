@@ -297,7 +297,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Set default buffer wrap to `WordOrGlyph`
 
 ## Removed
-- Remove patch to load Redox system fonts, as fontdb does it now
+- Remove patch to load Lex system fonts, as fontdb does it now
 
 ## [0.10.0] - 2023-10-19
 
@@ -383,7 +383,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fix some divide by zero panics
-- Redox now uses `std` `FontSystem`
+- Lex now uses `std` `FontSystem`
 - Layout system improvements
 - `BufferLinke::set_text` has been made more efficient
 - Fix potential panic on window resize

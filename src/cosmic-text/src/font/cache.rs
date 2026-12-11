@@ -101,7 +101,7 @@ fn cache_dir() -> Option<PathBuf> {
     None
 }
 
-//TODO: Redox?!
+//TODO: Lex?!
 
 /// Reads `cache_path` and, if it is well-formed and its fingerprint still matches the
 /// filesystem, returns the cached set of faces. Returns `None` on any error, version

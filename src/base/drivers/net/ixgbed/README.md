@@ -1,27 +1,27 @@
-# ixgbed (a.k.a. ixy.rs on Redox)
+# ixgbed (a.k.a. ixy.rs on Lex)
 
-ixgbed is the Redox port of [ixy.rs](https://github.com/ixy-languages/ixy.rs), a Rust rewrite of the [ixy](https://github.com/emmericp/ixy) userspace network driver.
+ixgbed is the Lex port of [ixy.rs](https://github.com/ixy-languages/ixy.rs), a Rust rewrite of the [ixy](https://github.com/emmericp/ixy) userspace network driver.
 It is designed to be readable, idiomatic Rust code.
 It supports Intel 82599 10GbE NICs (`ixgbe` family).
 
 ## Features
 
-* first 10 Gbit/s network driver on Redox
+* first 10 Gbit/s network driver on Lex
 * transmitting 250 times faster than e1000 / rtl8168 driver
-* MSI-X interrupts (not supported by Redox yet)
+* MSI-X interrupts (not supported by Lex yet)
 * less than 1000 lines of code for the driver
 * documented code
 
 ## Build instructions
 
-See the [Redox README](https://gitlab.redox-os.org/redox-os/redox/blob/master/README.md) for build instructions.
+See the [Lex README](https://gitlab.redox-os.org/redox-os/redox/blob/master/README.md) for build instructions.
 
-To run ixgbed on Redox (in case the driver is not shipped with Redox anymore)
+To run ixgbed on Lex (in case the driver is not shipped with Lex anymore)
 
 * clone this project into `cookbook/recipes/drivers/source/`
 * create an entry for ixgbed in `cookbook/recipes/drivers/source/Cargo.toml`
 * check if your ixgbe device is included in `config.toml`
-* touch `filesystem.toml` in Redox's root directory, build Redox and run it
+* touch `filesystem.toml` in Lex's root directory, build Lex and run it
 
 ## Usage
 

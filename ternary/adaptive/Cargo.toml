@@ -2,7 +2,7 @@
 name = "trion-adaptive"
 version = "0.1.0"
 edition = "2024"
-description = "Adaptive binary/ternary representation selection policy for TRION"
+description = "Adaptive binary/ternary representation selection policy for LEX"
 license = "MIT"
 
 [dependencies]

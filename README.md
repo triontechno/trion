@@ -6,7 +6,7 @@ The repository has three primary directories —
 
 - build/ — Redox-derived build system, recipes, toolchain setup, and image generation. The build tool's own source belongs in build/code/.
 - src/ — actual OS source trees, vendored as ordinary tracked files rather than Git submodules.
-- mds/ternary/ — TRION's balanced-ternary core and adaptive binary/ternary runtime components.
+- mds/ternary/ — LEX's balanced-ternary core and adaptive binary/ternary runtime components.
 
 Automation lives in .github/ and helper scripts live in scripts/. See mds/architecture/MONOREPO.md for the target layout and migration status. Imported upstream components retain their own licenses and copyright notices.
 
@@ -18,7 +18,7 @@ Automation lives in .github/ and helper scripts live in scripts/. See mds/archit
 - [Phase 2 Stage E — Runtime and Platform Integration](mds/phases/Phase%202%20Stage%20E.md)
 - [Adaptive representation policy crate](mds/ternary/adaptive/README.md)
 - [Platform capability and runtime integration crate](mds/ternary/platform/README.md)
-- [Redox boot-time capability service](mds/components/trion-capd/README.md)
+- [Lex boot-time capability service](mds/components/trion-capd/README.md)
 - [Boot-time capability integration checker](mds/components/trion-cap-check/README.md)
 
 ## Binary/ternary computing

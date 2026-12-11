@@ -701,11 +701,11 @@ pub fn dup2(fd: usize, newfd: usize, buf: &[u8]) -> Result<usize> {
 
     let res = unsafe {
         syscall::syscall4(
-            syscall::SYS_DUP2,
+            syscall::SYS_DUP_INTO,
             fd,
-            newfd,
             buf.as_ptr() as usize,
             buf.len(),
+            newfd,
         )
     };
 
@@ -738,12 +738,11 @@ pub fn unlink<T: AsRef<str>>(path: T, flags: usize) -> Result<usize> {
     )?);
     let reference_str = reference.as_ref();
     unsafe {
-        syscall::syscall4(
-            syscall::SYS_UNLINKAT,
-            root_fd.as_raw_fd(),
-            reference_str.as_ptr() as usize,
+        root_fd.as_raw_fd().raw_call(
+            reference_str.as_ptr(),
             reference_str.len(),
-            flags,
+            CallFlags::STD_FS | CallFlags::WRITE,
+            &StdFsCallMeta::new(StdFsCallKind::Unlinkat, flags as u64, 0),
         )
     }
 }
@@ -793,16 +792,19 @@ pub fn fcntl(fd: usize, cmd: usize, arg: usize) -> Result<usize> {
 
         let cloexec_flag = if cmd == F_DUPFD_CLOEXEC { O_CLOEXEC } else { 0 };
 
+        // The kernel allocates no descriptors any more: it only duplicates into a
+        // descriptor this process already reserved (SYS_DUP_INTO). F_DUPFD is the same
+        // operation with the lowest-numbered free descriptor at or above `arg`.
         let out = {
             let mut guard = FILETABLE.lock();
             if arg & syscall::UPPER_FDTBL_TAG != 0 {
                 guard.insert_upper(cloexec_flag)? | syscall::UPPER_FDTBL_TAG
             } else {
-                guard.add_posix(cloexec_flag)?
+                guard.add_posix_at_least(arg, cloexec_flag)?
             }
         };
 
-        let res = unsafe { syscall::syscall3(syscall::SYS_FCNTL, fd, syscall::F_DUPFD, out) };
+        let res = unsafe { syscall::syscall4(syscall::SYS_DUP_INTO, fd, 0, 0, out) };
 
         if res.is_err() {
             let mut guard = FILETABLE.lock();
@@ -810,17 +812,7 @@ pub fn fcntl(fd: usize, cmd: usize, arg: usize) -> Result<usize> {
             return res;
         }
 
-        let actual_fd = res.unwrap();
-        if actual_fd != out {
-            let mut guard = FILETABLE.lock();
-            let _ = guard.remove(out);
-            guard.override_at(actual_fd)?;
-            if cloexec_flag != 0 {
-                guard.set_fd_flags(actual_fd, cloexec_flag)?;
-            }
-        }
-
-        return Ok(actual_fd);
+        return Ok(out);
     }
 
     if cmd == syscall::F_GETFD {
@@ -831,9 +823,8 @@ pub fn fcntl(fd: usize, cmd: usize, arg: usize) -> Result<usize> {
     if cmd == syscall::F_SETFD {
         let _siglock = tmp_disable_signals();
 
-        let res = unsafe { syscall::syscall3(syscall::SYS_FCNTL, fd, cmd, arg) };
-        res?;
-
+        // FD_CLOEXEC is bookkeeping in this process's descriptor table; the kernel does
+        // not track it and rejects SYS_FCNTL(F_SETFD) with EINVAL.
         FILETABLE.lock().set_fd_flags(fd, arg)?;
         return Ok(0);
     }
@@ -972,16 +963,14 @@ impl FdTbl {
     pub fn from_binary_fd(filetable_fd: FdGuardUpper) -> Result<Self> {
         let mut fdtbl = Self::new();
         let files_reader_fd = filetable_fd.as_raw_fd();
-        let buf = b"refresh";
-        unsafe {
-            syscall::syscall4(
-                syscall::SYS_DUP2,
-                files_reader_fd,
-                files_reader_fd,
-                buf.as_ptr() as usize,
-                buf.len(),
-            )
-        }?;
+        // The kernel rebuilds the filetable's serialized contents on refresh; read them
+        // back through the same descriptor below.
+        syscall::call_wo(
+            files_reader_fd,
+            &[],
+            CallFlags::empty(),
+            &[syscall::FileTableVerb::Refresh as u64],
+        )?;
 
         fdtbl.resize(Self::DEFAULT_CAPACITY);
 
@@ -1136,6 +1125,22 @@ impl FdTbl {
         let out_idx = self
             .posix_fdtbl
             .add(PosixFdTbl::flags_into_entry(entry), self.fd.as_ref())?;
+        self.active_count += 1;
+
+        Ok(out_idx)
+    }
+
+    /// Reserve the lowest free descriptor at or above `min` (F_DUPFD semantics).
+    pub fn add_posix_at_least(&mut self, min: usize, entry: usize) -> Result<usize> {
+        if self.active_count >= Self::CONTEXT_MAX_FILES as usize {
+            return Err(Error::new(EMFILE));
+        }
+
+        let out_idx = self.posix_fdtbl.insert_first_vacant_at_or_after(
+            min,
+            PosixFdTbl::flags_into_entry(entry),
+            self.fd.as_ref(),
+        )?;
         self.active_count += 1;
 
         Ok(out_idx)
@@ -1529,6 +1534,23 @@ impl PosixFdTbl {
             }
             Ok(handle)
         })
+    }
+
+    /// Reserve the lowest vacant descriptor at or above `min`.
+    pub fn insert_first_vacant_at_or_after(
+        &mut self,
+        min: usize,
+        flags: FdFlags,
+        sync_fd: Option<&FdGuardUpper>,
+    ) -> Result<usize> {
+        let mut handle = min;
+        while !self.is_vacant(handle) {
+            handle += 1;
+            if handle >= FdTbl::CONTEXT_MAX_FILES as usize {
+                return Err(Error::new(EMFILE));
+            }
+        }
+        self.insert_at(handle, flags, sync_fd)
     }
 
     pub fn bulk_insert_manual(

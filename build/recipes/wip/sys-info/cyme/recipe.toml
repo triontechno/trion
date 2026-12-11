@@ -1,4 +1,4 @@
-#TODO port to Redox
+#TODO port to Lex
 [source]
 git = "https://github.com/tuna-f1sh/cyme"
 [build]

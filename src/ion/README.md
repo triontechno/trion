@@ -25,7 +25,7 @@ yet to be written into the specification.
 # Ion Manual
 
 [The Ion manual online](https://doc.redox-os.org/ion-manual) 
-is generated automatically on each commit via [mdBook](https://github.com/azerupi/mdBook) and hosted on Redox OS's website.
+is generated automatically on each commit via [mdBook](https://github.com/azerupi/mdBook) and hosted on Lex OS's website.
 
 **Building the manual for local reference**
 
@@ -73,7 +73,7 @@ sudo add-apt-repository ppa:mmstick76/ion-shell
 
 Those who are developing software with Rust should install the [Rustup toolchain manager](https://rustup.rs/).
 After installing rustup, run `rustup override set 1.56.0` to set your Rust toolchain to the version that Ion is
-targeting at the moment. To build for Redox OS, `rustup override set nightly` is required to build the Redox
+targeting at the moment. To build for Lex OS, `rustup override set nightly` is required to build the Lex
 dependencies.
 
 # Build dependencies

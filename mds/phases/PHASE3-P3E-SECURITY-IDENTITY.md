@@ -15,11 +15,11 @@ The `trion-security` workspace crate provides:
 
 ## Security boundary
 
-This crate is a policy evaluator, not an identity provider or a kernel security boundary. It does not authenticate caller-supplied principal strings, persist grants, protect its own memory, provide a durable/access-controlled audit sink, or automatically intercept Redox scheme operations. A service must bind a principal to a trusted process/service identity and call the evaluator on every protected operation. Until that integration exists, no OS-wide permission enforcement is claimed.
+This crate is a policy evaluator, not an identity provider or a kernel security boundary. It does not authenticate caller-supplied principal strings, persist grants, protect its own memory, provide a durable/access-controlled audit sink, or automatically intercept Lex scheme operations. A service must bind a principal to a trusted process/service identity and call the evaluator on every protected operation. Until that integration exists, no OS-wide permission enforcement is claimed.
 
 ## Remaining P3-E gates
 
-1. Bind principals to trusted Redox process credentials and service identities.
+1. Bind principals to trusted Lex process credentials and service identities.
 2. Integrate authorization checks into file, IPC, network and device services.
 3. Define grant provisioning, persistence, revocation propagation and recovery.
 4. Add a structured audit sink with bounded storage, access control and privacy review.
@@ -38,4 +38,4 @@ This crate is a policy evaluator, not an identity provider or a kernel security 
 
 ## Architecture constraints
 
-Conventional Redox process credentials, IPC, filesystem and hardware interfaces remain binary at their existing boundaries. The policy model is representation-neutral; it does not introduce a ternary hardware claim.
+Conventional Lex process credentials, IPC, filesystem and hardware interfaces remain binary at their existing boundaries. The policy model is representation-neutral; it does not introduce a ternary hardware claim.

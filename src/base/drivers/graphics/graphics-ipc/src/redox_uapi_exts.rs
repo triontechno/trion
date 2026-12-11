@@ -1,5 +1,5 @@
-//! All types and constants in this module are Redox OS specific uapi extensions.
-//! They should not be used outside of Redox OS specific programs.
+//! All types and constants in this module are Lex OS specific uapi extensions.
+//! They should not be used outside of Lex OS specific programs.
 
 use drm_sys::drm_event;
 

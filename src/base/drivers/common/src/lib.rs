@@ -1,4 +1,4 @@
-//! This crate provides various abstractions for use by all drivers in the Redox drivers repo.
+//! This crate provides various abstractions for use by all drivers in the Lex drivers repo.
 //!
 //! This includes direct memory access via [dma], and Scatter-Gather List support via [sgl].  It also
 //! provides various memory management structures for use with drivers, and some logging support.
@@ -285,7 +285,7 @@ impl Drop for PhysBorrowed {
 
 /// Instructs the kernel to enable I/O ports for this (usermode) process (x86-specific).
 ///
-/// On Redox, x86 privilege ring 3 represents userspace. Most Redox drivers run in userspace to
+/// On Lex, x86 privilege ring 3 represents userspace. Most Lex drivers run in userspace to
 /// prevent system instability caused by a faulty driver. Processes with (bitmap-enabled) IO port
 /// rights can use the IN/OUT instructions. This is not the same as IOPL 3; the CLI instruction is
 /// still not allowed.

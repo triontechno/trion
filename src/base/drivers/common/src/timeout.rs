@@ -43,7 +43,7 @@ impl Timeout {
     #[inline]
     pub fn run(&self) -> Result<(), ()> {
         if self.instant.elapsed() < self.duration {
-            // Sleeps in Redox are only evaluated on PIT ticks (a few ms), which is not
+            // Sleeps in Lex are only evaluated on PIT ticks (a few ms), which is not
             // short enough for a reasonably responsive timeout. However, the clock is
             // highly accurate. So, we yield instead of sleep to reduce latency.
             //TODO: allow timeout that spins instead of yields?

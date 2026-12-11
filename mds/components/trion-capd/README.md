@@ -1,6 +1,6 @@
 # trion-capd
 
-Redox initfs daemon for TRION's adaptive platform capability interface.
+Lex initfs daemon for LEX's adaptive platform capability interface.
 
 ## Published read-only scheme
 
@@ -8,9 +8,9 @@ The daemon registers `/scheme/trion` and exposes:
 
 - `capabilities` — schema-v3 compile-target facts from `trion-platform`.
 - `runtime-policy` — measured costs and correctness result from the bounded adaptive integer probe.
-- `hardware-evidence` — PCI function inventory and ACPI symbol inventory exposed by Redox schemes. Optional device features remain unprobed.
+- `hardware-evidence` — PCI function inventory and ACPI symbol inventory exposed by Lex schemes. Optional device features remain unprobed.
 
-The service starts after both `hwd` and the initfs PCI driver spawner. It uses the existing Redox `SchemeSync` API and does not add a syscall or modify a kernel ABI. ACPI/DeviceTree backend selection and probing remain owned by Redox's `hwd`; TRION records the published inventory without taking over those drivers.
+The service starts after both `hwd` and the initfs PCI driver spawner. It uses the existing Lex `SchemeSync` API and does not add a syscall or modify a kernel ABI. ACPI/DeviceTree backend selection and probing remain owned by Lex's `hwd`; LEX records the published inventory without taking over those drivers.
 
 ## Security and failure behavior
 

@@ -1,6 +1,6 @@
 [package]
 name = "redoxfs"
-description = "The Redox Filesystem"
+description = "The Lex Filesystem"
 repository = "https://gitlab.redox-os.org/redox-os/redoxfs"
 version = "0.9.1"
 license-file = "LICENSE"

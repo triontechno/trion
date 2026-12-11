@@ -1,4 +1,4 @@
-# Redox OS pkgutils
+# Lex OS pkgutils
 
 This repository contains utilities for package management on Redox. Currently, only `pkg` is included.
 
@@ -6,7 +6,7 @@ This repository contains utilities for package management on Redox. Currently, o
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 ## `pkg`
-The command `pkg` is the primary package management utility for Redox OS. In its current state, `pkg` supports the following commands:
+The command `pkg` is the primary package management utility for Lex OS. In its current state, `pkg` supports the following commands:
 
 | Command     | Functionality                  |
 |-------------|--------------------------------|

@@ -1,6 +1,6 @@
 [package]
 name = "trion-security"
-description = "TRION capability authorization and structured audit primitives"
+description = "LEX capability authorization and structured audit primitives"
 version = "0.1.0"
 edition = "2021"
 

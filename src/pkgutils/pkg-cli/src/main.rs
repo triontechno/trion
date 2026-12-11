@@ -10,7 +10,7 @@ use pkg::{
 use termion::{color, is_tty, style};
 mod cpu;
 
-/// Redox Package Manager
+/// Lex Package Manager
 #[derive(Clone, Debug, Parser)]
 #[command(name = "pkg")]
 #[command(author, version, about, long_about = None)]

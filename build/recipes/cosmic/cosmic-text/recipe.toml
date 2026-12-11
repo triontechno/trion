@@ -1,6 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-text.git"
-branch = "main"
+rev = "b07cb90a872cb9fec7fea1c72d734f81907fe3ad"
 
 [build]
 template = "custom"

@@ -6,7 +6,7 @@ You can see what each component does in the following list:
 
 - audiod : Daemon used to process the sound drivers audio
 - bootstrap : First code that the kernel executes, responsible for spawning the init daemon
-- daemon : Redox daemon library
+- daemon : Lex daemon library
 - drivers
 - init : Daemon used to start most system components and programs
 - initfs : Filesystem with the necessary system components to run RedoxFS
@@ -28,11 +28,11 @@ If you want to contribute to drivers read its [README](drivers/README.md)
 
 ## Development
 
-To learn how to do development with these system components inside the Redox build system you need to read the [Build System](https://doc.redox-os.org/book/build-system-reference.html) and [Coding and Building](https://doc.redox-os.org/book/coding-and-building.html) pages.
+To learn how to do development with these system components inside the Lex build system you need to read the [Build System](https://doc.redox-os.org/book/build-system-reference.html) and [Coding and Building](https://doc.redox-os.org/book/coding-and-building.html) pages.
 
 ### How To Build
 
-It is recommended to build this system component via the Redox build system, you can learn how to do it on the [Building Redox](https://doc.redox-os.org/book/podman-build.html) page.
+It is recommended to build this system component via the Lex build system, you can learn how to do it on the [Building Lex](https://doc.redox-os.org/book/podman-build.html) page.
 
 To build and test outside the build system, [install redoxer](https://doc.redox-os.org/book/ci.html) then use `check.sh` script to build or test:
 - `./check.sh` - Check build for x86_64

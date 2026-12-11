@@ -1,4 +1,4 @@
-# TRION Phase 1 implementation
+# LEX Phase 1 implementation
 
 Phase 1 now has checked ternary representations, a binary integer bridge, a versioned balanced-value format, and an x86-64 ELF-to-TIR subset translator. This is a host-side software implementation; it does not add ternary hardware, execute TIR, or establish that the OS image boots.
 

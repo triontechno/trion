@@ -1,4 +1,4 @@
-# Trion ternary core
+# Lex ternary core
 
 This host-testable crate implements software balanced ternary and checked unbalanced-trit packing. It runs on ordinary binary hardware and makes no claim of native ternary instructions.
 

@@ -5,7 +5,7 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 mkdir -p build
 
-# Preserve the existing build-system README before the root README becomes TRION's overview.
+# Preserve the existing build-system README before the root README becomes LEX's overview.
 if [[ -f README.md && ! -f build/README.md ]]; then
   cp README.md build/README.md
 fi

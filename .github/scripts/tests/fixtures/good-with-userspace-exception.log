@@ -1,0 +1,7 @@
+BdsDxe: starting Boot0001 "Lex Live"
+Redox OS starting...
+bootstrap: starting initfs scheme
+EXCEPTION RAISED, CPU #0, PID 42, NAME hdaudiod, CONTEXT 4
+Invalid opcode fault
+RIP:   00000000000251fa
+redox login: 

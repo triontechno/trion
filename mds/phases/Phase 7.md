@@ -1,20 +1,20 @@
-# TRION — Phase 7: TRION Native AI
+# LEX — Phase 7: LEX Native AI
 
 **Position:** Phase after the Phase 6 desktop experience  
 **Status:** Planned; not implemented  
 **Execution model:** On-device inference; no TRION-operated AI servers in the initial design  
-**Product reference:** An OS-level assistant comparable in role to Siri, implemented as TRION's own technology
+**Product reference:** An OS-level assistant comparable in role to Siri, implemented as LEX's own technology
 
 ## 1. Purpose
 
-Build TRION's own native, system-level AI assistant and intelligence platform. This is not a chatbot webpage, a thin wrapper around a hosted assistant, or a dependency on another company's cloud inference service.
+Build LEX's own native, system-level AI assistant and intelligence platform. This is not a chatbot webpage, a thin wrapper around a hosted assistant, or a dependency on another company's cloud inference service.
 
 The assistant should understand natural-language requests, maintain useful local conversational context under user control, search and operate the OS through documented interfaces, and complete multi-step tasks with appropriate permissions. The model, inference runtime, orchestration, system integrations and user controls are TRION-owned components.
 
 ## 2. Core architectural decision: local-first, serverless AI
 
 - AI inference runs locally on the user's device.
-- The initial TRION AI architecture requires no TRION-operated inference servers, AI backend, or cloud account.
+- The initial LEX AI architecture requires no TRION-operated inference servers, AI backend, or cloud account.
 - Core assistant functions must work offline after the required model and components are installed.
 - Model files are stored locally and can be paused, replaced, updated, exported where safe, or removed by the user.
 - Runtime selects supported CPU, GPU or NPU acceleration based on verified hardware capabilities; it must work on supported devices without an NPU, subject to model size and performance limits.
@@ -38,7 +38,7 @@ The assistant should understand natural-language requests, maintain useful local
 
 ### 3.3 System and application actions
 - Open and manage applications, find settings, adjust permitted system preferences, organize files and invoke supported app actions.
-- Use documented TRION action APIs rather than UI scraping or privileged shell access as the default integration.
+- Use documented LEX action APIs rather than UI scraping or privileged shell access as the default integration.
 - Every action executes under the user's identity and existing capability model.
 - Require confirmation for destructive, financial, security-sensitive, externally visible or otherwise consequential actions.
 - Provide previews, audit history, cancellation and undo where technically possible.
@@ -67,7 +67,7 @@ Phase 7 must define and implement:
 7. Assistant UX integration with the Phase 6 shell and accessibility systems.
 8. Evaluation, safety, privacy and performance test suites.
 
-“Own AI” means TRION controls and develops the assistant product, orchestration, runtime, integrations and system behavior. It does not require training a frontier-scale foundation model from scratch as a prerequisite. Model weights may be based on independently licensed models initially, provided they can be run locally, audited for provenance and replaced without redesigning the OS. Any future TRION-trained model is a separate milestone with evidence and compute requirements.
+“Own AI” means LEX controls and develops the assistant product, orchestration, runtime, integrations and system behavior. It does not require training a frontier-scale foundation model from scratch as a prerequisite. Model weights may be based on independently licensed models initially, provided they can be run locally, audited for provenance and replaced without redesigning the OS. Any future TRION-trained model is a separate milestone with evidence and compute requirements.
 
 ## 5. Privacy and security requirements
 
@@ -93,7 +93,7 @@ Phase 7 must define and implement:
 
 - Phase 5 provides the initial local-first AI API, search, permissioned actions, automation and continuity foundations.
 - Phase 6 provides the desktop shell and user-facing integration points.
-- Phase 7 replaces provisional or third-party AI assistant features with TRION's own native assistant and local AI stack. It consolidates, hardens and extends the earlier foundations; it does not require rewriting unrelated Phase 5 search, automation or continuity services.
+- Phase 7 replaces provisional or third-party AI assistant features with LEX's own native assistant and local AI stack. It consolidates, hardens and extends the earlier foundations; it does not require rewriting unrelated Phase 5 search, automation or continuity services.
 - Phase 3 security, identity, storage and resource management are prerequisites.
 - Phase 4 application APIs and developer ecosystem provide integration surfaces.
 
@@ -101,7 +101,7 @@ Phase 7 must define and implement:
 
 Phase 7 is complete only when:
 - A TRION-developed native assistant runs inference locally on supported reference devices.
-- Core assistant functions work offline with no TRION AI server dependency.
+- Core assistant functions work offline with no LEX AI server dependency.
 - Model lifecycle, provenance, integrity verification and user removal are implemented.
 - Local search and context retrieval respect OS permissions and exclusions.
 - System actions use scoped APIs, with confirmation for consequential actions and auditable results.

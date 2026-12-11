@@ -1,4 +1,4 @@
-# TRION Phase 2 — Stage I: Native Application Runtime
+# LEX Phase 2 — Stage I: Native Application Runtime
 
 **Status: implementation complete for the declared native profile; validation deferred.** Stage I builds the native TRION/Redox application runtime. It does not implement Windows, macOS, or Linux application compatibility.
 
@@ -12,7 +12,7 @@ Stage I completes the native ELF process-execution contract used by Version 1 ap
 2. **Complete interpreter handoff.** Validate PT_INTERP metadata and its relationship to the loaded image; preserve the correct program-header address, entry point, base address, and mmap floor when transferring control to the native interpreter.
 3. **Complete initial process state.** Build bounded argv, envp, cwd and auxiliary vectors; enforce stack bounds/alignment; provide deterministic startup metadata and fail cleanly on oversized inputs.
 4. **Make exec transitions transactional.** Audit every failure point before address-space activation, descriptor close-on-exec handling, process naming, signal state, and filetable changes. A failed exec must not leave the current process partially modified.
-5. **Complete native thread/runtime startup.** Define and implement the native ABI for thread entry, TLS, signal delivery/return, process exit, and runtime initialization using existing Redox interfaces.
+5. **Complete native thread/runtime startup.** Define and implement the native ABI for thread entry, TLS, signal delivery/return, process exit, and runtime initialization using existing Lex interfaces.
 6. **Integrate native resource and capability policy.** Preserve native process/thread descriptor and memory authority; keep the supervisor-authorized Stage H guest policy separate and fail-closed rather than silently applying guest restrictions to ordinary native applications.
 7. **Close the native service contract.** Document the supported native syscall, filesystem, IPC, time, synchronization and device-facing interfaces; connect them to existing system services without introducing compatibility shims for other OS ABIs.
 8. **Document the supported native application profile.** Specify executable architecture, ABI, dynamic interpreter expectations, startup contract, resource limits and explicit unsupported features.

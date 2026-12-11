@@ -1,0 +1,4 @@
+BdsDxe: starting Boot0001 "x"
+Redox OS starting...
+KERNEL PANIC: panicked at src/memory/mod.rs:10:5:
+out of memory

@@ -897,7 +897,7 @@ impl App {
     fn open_file(&mut self, paths: &[impl AsRef<Path>]) -> Task<Message> {
         let mut tasks = Vec::new();
 
-        // On Redox, treat .app directories as launchable bundles rather than
+        // On Lex, treat .app directories as launchable bundles rather than
         // ordinary folders. The resolver rejects symlinks and unsupported plist
         // or executable metadata before invoking the native Mach-O loader.
         #[cfg(target_os = "redox")]
@@ -997,7 +997,7 @@ impl App {
                             .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
                     }))
             {
-                // Redox routes PE32+ files through relibc's native TRION loader.
+                // Lex routes PE32+ files through relibc's native LEX loader.
                 // The initial freestanding profile requires an empty environment;
                 // only minimal Windows process structures and selected APIs exist.
                 for path in paths {

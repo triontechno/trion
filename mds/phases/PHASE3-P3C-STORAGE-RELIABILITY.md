@@ -16,7 +16,7 @@ These changes harden the live-disk overlay path. They do not establish crash con
 
 ## Existing storage architecture
 
-The repository already contains Redox block-device drivers and the shared driver-block scheme layer, plus the live-disk overlay service. These remain the authoritative device and block interfaces. This phase does not replace their ABIs or introduce a parallel storage manager.
+The repository already contains Lex block-device drivers and the shared driver-block scheme layer, plus the live-disk overlay service. These remain the authoritative device and block interfaces. This phase does not replace their ABIs or introduce a parallel storage manager.
 
 ## Remaining P3-C gates
 
@@ -26,7 +26,7 @@ The repository already contains Redox block-device drivers and the shared driver
 - Add fault-injection coverage for interrupted writes and overlay allocation failures.
 - Establish filesystem-specific crash-consistency guarantees; do not describe ordinary fsync as a transaction unless the filesystem provides that guarantee.
 - Review encryption/key-management providers before selecting an implementation.
-- Add image/QEMU tests when the canonical Redox image path is working.
+- Add image/QEMU tests when the canonical Lex image path is working.
 
 ## Validation commands
 

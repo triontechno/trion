@@ -1,5 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-store.git"
+rev = "bb24819c25de982f66bc736c029af8303b5c29c4"
 shallow_clone = true
 [build]
 template = "custom"

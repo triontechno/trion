@@ -1,6 +1,6 @@
-//! # The Redox OS Kernel, version 2
+//! # The Lex OS Kernel, version 2
 //!
-//! The Redox OS Kernel is a microkernel that supports `x86_64` systems and
+//! The Lex OS Kernel is a microkernel that supports `x86_64` systems and
 //! provides Unix-like syscalls for primarily Rust applications
 
 #![feature(int_roundings)]

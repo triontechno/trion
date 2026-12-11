@@ -1,8 +1,8 @@
-# TRION Phase 2 — Stage J: Native System Integration and Completion
+# LEX Phase 2 — Stage J: Native System Integration and Completion
 
 **Status: implementation complete for the declared Version 1 native system scope; validation deferred.**
 
-Stage J integrates the Version 1 native executable path, initfs boot graph, service manager, native Redox ABI, hardware/device boundaries, Stage H guest security and process lifecycle. It does not add a foreign operating-system compatibility layer.
+Stage J integrates the Version 1 native executable path, initfs boot graph, service manager, native Lex ABI, hardware/device boundaries, Stage H guest security and process lifecycle. It does not add a foreign operating-system compatibility layer.
 
 ## Implemented
 
@@ -37,11 +37,11 @@ The init service manager now supports opt-in bounded restart policy:
 - Child reaping remains centralized; service restart logic does not introduce competing Child::wait callers.
 - Scheme readiness now propagates namespace lookup and scheme-registration failures rather than panicking through expect.
 
-The hardware manager and TRION capability daemon opt into three bounded restarts with short delays. Other services retain the default no-restart behavior unless explicitly configured.
+The hardware manager and LEX capability daemon opt into three bounded restarts with short delays. Other services retain the default no-restart behavior unless explicitly configured.
 
 ### 4. Native kernel/runtime ABI integration
 
-The native ABI remains the Redox syscall and scheme ABI. The integrated profile covers:
+The native ABI remains the Lex syscall and scheme ABI. The integrated profile covers:
 
 | Area | Integrated boundary |
 |---|---|
@@ -52,24 +52,24 @@ The native ABI remains the Redox syscall and scheme ABI. The integrated profile 
 | Filesystem/namespaces | Scheme-backed descriptors and namespace authority |
 | IPC | Scheme sockets, pipes and descriptor-mediated IPC |
 | Time | Native time scheme and timer interfaces |
-| Devices | Redox device schemes and mediated descriptors |
+| Devices | Lex device schemes and mediated descriptors |
 
 Supported native ELF architecture profiles are x86, x86-64, AArch64 and RISC-V64 as documented in Native Application Profile. No syscall numbers or kernel ABI layouts are changed by Stage J. No Linux syscall translation is added.
 
 ### 5. Hardware and ternary boundaries
 
-Hardware services continue to use Redox device and scheme interfaces. The capability service reports platform facts and adaptive policy; it does not grant applications direct MMIO or DMA authority. MMIO layouts, DMA descriptors, driver ABIs, syscall structures, network frames and persistent formats remain binary. Packed ternary memory remains a logical representation backed by conventional binary memory.
+Hardware services continue to use Lex device and scheme interfaces. The capability service reports platform facts and adaptive policy; it does not grant applications direct MMIO or DMA authority. MMIO layouts, DMA descriptors, driver ABIs, syscall structures, network frames and persistent formats remain binary. Packed ternary memory remains a logical representation backed by conventional binary memory.
 
 ### 6. Security and resource lifecycle
 
-- Ordinary native ELF launches retain native Redox namespace and descriptor authority.
+- Ordinary native ELF launches retain native Lex namespace and descriptor authority.
 - Stage H guest policy is activated only by an explicit trusted-supervisor guest launch.
 - Guest syscall filtering, delegated descriptor rights, memory/descriptor/CPU quotas, cancellation, crash reporting and revocation remain kernel-enforced.
 - Native process/thread lifetime, address-space ownership and scheme descriptors remain kernel-managed.
 - PID 1 continuously reaps children, tolerates interrupted/transient wait errors without panicking, and routes supervised service failures to the bounded restart scheduler.
 - Failed image preparation returns before the new image becomes active; failed service readiness kills and reaps the unsuccessful child before retry.
 
-Ordinary native processes continue under the existing Redox kernel resource policy. Stage J does not invent a system-wide quota or claim that Stage H's guest-only limits apply to all native processes.
+Ordinary native processes continue under the existing Lex kernel resource policy. Stage J does not invent a system-wide quota or claim that Stage H's guest-only limits apply to all native processes.
 
 ## Explicit exclusions
 

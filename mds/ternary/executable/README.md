@@ -1,6 +1,6 @@
-# TRION direct executable engine — Stage G foundation
+# LEX direct executable engine — Stage G foundation
 
-This crate inspects original PE32+ x86-64 and little-endian Mach-O 64 x86-64 images. It does not translate applications, emit TIR, create .trx files, or generate intermediate executables. Native launch support is implemented separately in Redox `redox-rt`; its current Windows and macOS boundaries are documented in [Stage I](../../phases/Phase%202%20Stage%20I.md) and [Stage J](../../phases/Phase%202%20Stage%20J.md).
+This crate inspects original PE32+ x86-64 and little-endian Mach-O 64 x86-64 images. It does not translate applications, emit TIR, create .trx files, or generate intermediate executables. Native launch support is implemented separately in Lex `redox-rt`; its current Windows and macOS boundaries are documented in [Stage I](../../phases/Phase%202%20Stage%20I.md) and [Stage J](../../phases/Phase%202%20Stage%20J.md).
 
 Implemented:
 - Bounded PE32+ header, section and data-directory parsing; section overlap/range validation; import-library enumeration; inert mapping at the preferred base.

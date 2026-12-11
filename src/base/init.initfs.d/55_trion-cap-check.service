@@ -1,5 +1,5 @@
 [unit]
-description = "Verify TRION capability service integration"
+description = "Verify LEX capability service integration"
 requires_weak = ["50_trion-capd.service"]
 
 [service]

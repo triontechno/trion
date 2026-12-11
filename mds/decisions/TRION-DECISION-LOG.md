@@ -1,17 +1,17 @@
-# TRION — Consolidated Decision Record
+# LEX — Consolidated Decision Record
 
 **Location:** `mds/decisions/TRION-DECISION-LOG.md`  
 **Repository:** `triontechno/trion`  
 **Status:** Living source of truth; reconstructed from available prior conversations, project notes, and the current `main` documentation.  
-**Purpose:** Preserve durable TRION decisions when earlier chats are deleted.
+**Purpose:** Preserve durable LEX decisions when earlier chats are deleted.
 
 > **Record integrity:** This document distinguishes confirmed decisions from proposals, estimates, implementation status, and details that could not be recovered. It does not invent missing quiz answers. When a later explicit decision supersedes an earlier direction, the later decision governs.
 
 ---
 
-## 1. Core TRION identity
+## 1. Core LEX identity
 
-- TRION is intended to be a genuinely new technology company and ecosystem.
+- LEX is intended to be a genuinely new technology company and ecosystem.
 - It is a **hardware + software + AI technology company**, not merely an app catalogue or an all-in-one application.
 - The focus is automation, intelligent systems, and solving serious everyday problems with good solutions.
 - Product proposals should have real customer value and defensible technical differentiation. Repackaging an existing product or adding superficial features is not sufficient.
@@ -21,7 +21,7 @@
 
 **Approved direction: adaptive binary/ternary computing.**
 
-TRION is neither binary-only with decorative ternary features nor ternary-only at the expense of compatibility. Each subsystem may choose binary, balanced ternary, unbalanced ternary, or a hybrid representation according to actual capabilities, correctness, compatibility, and measured total cost.
+LEX is neither binary-only with decorative ternary features nor ternary-only at the expense of compatibility. Each subsystem may choose binary, balanced ternary, unbalanced ternary, or a hybrid representation according to actual capabilities, correctness, compatibility, and measured total cost.
 
 ### Governing principles
 
@@ -141,7 +141,7 @@ The bidirectional bridge remains a representation/data compatibility concept whe
 - Do not claim native ternary CPU instructions, registers, RAM, or GPU execution without hardware evidence.
 - Hardware-facing interfaces, MMIO, DMA, syscalls, driver ABIs, conventional storage and network protocols retain their required binary layouts.
 - Capability discovery must be conservative. Unknown or unprobed hardware is not treated as ternary-capable.
-- Future custom TRION hardware may add native ternary capabilities; software must distinguish that from emulation and packed representations.
+- Future custom LEX hardware may add native ternary capabilities; software must distinguish that from emulation and packed representations.
 
 ## 8. Direct application engine decisions
 
@@ -181,14 +181,14 @@ Implementation status must never be confused with validation status. A stage mar
 
 - Phase 6 is the final project phase, focused on UI/UX/UC (desktop shell, interaction, accessibility, app discovery/launch/file associations, settings, notifications, recovery and acceptance criteria).
 - Phase 6 was formerly called Phase H; it is distinct from Phase 2 Stage H.
-- Phases 3–7 are specified in [the master roadmap](../phases/ROADMAP.md): Phase 3 Core Platform and Hardware Excellence; Phase 4 Application, Gaming and Developer Ecosystem; Phase 5 Intelligent, Automated and Connected OS; Phase 6 Desktop Shell and Complete User Experience; Phase 7 TRION Native AI.
+- Phases 3–7 are specified in [the master roadmap](../phases/ROADMAP.md): Phase 3 Core Platform and Hardware Excellence; Phase 4 Application, Gaming and Developer Ecosystem; Phase 5 Intelligent, Automated and Connected OS; Phase 6 Desktop Shell and Complete User Experience; Phase 7 LEX Native AI.
 
-### Phase 7 — TRION Native AI (decision recorded 2026-11-25)
+### Phase 7 — LEX Native AI (decision recorded 2026-11-25)
 
-- Add a dedicated Phase 7 after Phase 6 to replace provisional/third-party assistant features with TRION's own native OS-level AI assistant, comparable in role to Siri.
+- Add a dedicated Phase 7 after Phase 6 to replace provisional/third-party assistant features with LEX's own native OS-level AI assistant, comparable in role to Siri.
 - The initial architecture is on-device inference only: no TRION-operated AI inference servers, mandatory cloud AI, or online account dependency.
 - Core assistant functions must work offline once local models are installed.
-- TRION owns the assistant experience, orchestration, inference runtime, model lifecycle, OS integrations and permission/safety system. A frontier model trained from scratch is not a prerequisite; independently licensed local model weights may be used initially if provenance/licensing are verified and the model remains replaceable.
+- LEX owns the assistant experience, orchestration, inference runtime, model lifecycle, OS integrations and permission/safety system. A frontier model trained from scratch is not a prerequisite; independently licensed local model weights may be used initially if provenance/licensing are verified and the model remains replaceable.
 - Natural-language assistance, permissioned local search, system/app actions and bounded multi-step automation are in scope. Speech features are optional, permission-gated and never always-listening by default.
 - The assistant must respect OS capabilities and data access controls, require confirmation for consequential actions, maintain auditable tool execution and be fully disableable.
 - CPU inference is the baseline; GPU/NPU acceleration is conditional on detected and tested support.
@@ -209,7 +209,7 @@ Required outcomes:
 - Audited cleanup for partial loads and process failures.
 - Isolation integrated with any broader platform runtimes added by Stages I/J.
 
-**Current known status:** Stage H implementation is complete for the restricted guest profile. Native guests use real Redox address spaces and user contexts; the kernel enforces the deny-by-default syscall gate, authenticated exit, memory/descriptor/CPU quotas, supervisor-selected pre-opened descriptor allowlists, read/write operation grants, capability revocation on close, guest cancellation, structured guest crash reports, sibling termination and kernel-owned descriptor cleanup at the address-space transition. Guest-created processes/threads, descriptor duplication, arbitrary scheme calls, path creation and unrestricted device control remain denied. Ordinary exec call sites supply no capabilities unless a trusted supervisor explicitly provides them. This implementation status is separate from validation, which remains deferred until all Phase 2 stages are implemented. Do not describe this restricted profile as general-purpose Windows/macOS application compatibility.
+**Current known status:** Stage H implementation is complete for the restricted guest profile. Native guests use real Lex address spaces and user contexts; the kernel enforces the deny-by-default syscall gate, authenticated exit, memory/descriptor/CPU quotas, supervisor-selected pre-opened descriptor allowlists, read/write operation grants, capability revocation on close, guest cancellation, structured guest crash reports, sibling termination and kernel-owned descriptor cleanup at the address-space transition. Guest-created processes/threads, descriptor duplication, arbitrary scheme calls, path creation and unrestricted device control remain denied. Ordinary exec call sites supply no capabilities unless a trusted supervisor explicitly provides them. This implementation status is separate from validation, which remains deferred until all Phase 2 stages are implemented. Do not describe this restricted profile as general-purpose Windows/macOS application compatibility.
 
 ## 11. Repository and collaboration decisions
 
@@ -223,10 +223,10 @@ Required outcomes:
 
 ## 12. Product and roadmap constraints
 
-- TRION's differentiation must be technical and grounded in real problems.
+- LEX's differentiation must be technical and grounded in real problems.
 - Prefer genuinely new hardware/software/AI systems and automation over superficial feature additions or catalogues of existing products.
 - Prototype custom electronics before assuming manufacturing readiness.
-- **PackSense is permanently discontinued.** Do not recommend, include, or revive it in TRION roadmaps unless the user explicitly reverses this decision.
+- **PackSense is permanently discontinued.** Do not recommend, include, or revive it in LEX roadmaps unless the user explicitly reverses this decision.
 
 ## 13. Current implementation snapshot (not a new design decision)
 
@@ -255,7 +255,7 @@ No Phase 2 tests, builds, fuzz campaigns, benchmarks, or QEMU validation have be
 4. Define hardware capability discovery evidence for any future native ternary CPU, RAM, or GPU.
 5. Define workload-specific benchmarks before claiming ternary performance, density, energy, or storage wins.
 6. Keep Stage H guest isolation claims limited to its documented restricted profile.
-7. Scope Windows/macOS/Linux application compatibility as separate future compatibility work; Phase 2 Stages I/J are native Redox runtime/integration.
+7. Scope Windows/macOS/Linux application compatibility as separate future compatibility work; Phase 2 Stages I/J are native Lex runtime/integration.
 8. Run the consolidated validation pass and record actual results before treating Phase 2 as verified.
 
 ## 15. Change-control rule for this record
@@ -273,4 +273,4 @@ When a decision changes:
 - **2026-11-08:** Initial consolidated decision record created from retained project memory, prior-conversation summaries, and the current `main` architecture/phase documents. Missing quiz option text and unresolved answers are explicitly identified rather than inferred.
 - **2026-11-08:** Re-ran Q1–Q7 interactively and recorded the user's explicit answers (all C) with their confirmed meanings. Q8–Q20 retained from the recovered quiz record; Q16 remains unresolved and unavailable option wording remains explicitly unknown.
 
-- **2026-11-25:** Added the cross-platform requirements matrix and consolidated Phases 3–6 roadmap from the supplied macOS/Windows comparison, the TRION vision, the recovered 20-question decisions and current repository implementation records. Phase 3 is defined as Core Platform and Hardware Excellence. Source comparison claims are treated as input, not independently verified benchmark evidence.
+- **2026-11-25:** Added the cross-platform requirements matrix and consolidated Phases 3–6 roadmap from the supplied macOS/Windows comparison, the LEX vision, the recovered 20-question decisions and current repository implementation records. Phase 3 is defined as Core Platform and Hardware Excellence. Source comparison claims are treated as input, not independently verified benchmark evidence.

@@ -1,6 +1,6 @@
 [source]
 git = "https://github.com/pop-os/cosmic-settings.git"
-branch = "master"
+rev = "5793cbb5205acf184f76a2ccd5ab9054c0223dc1"
 shallow_clone = true
 [build]
 template = "custom"

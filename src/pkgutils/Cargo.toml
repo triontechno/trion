@@ -10,7 +10,7 @@ default-members = [
 
 [workspace.package]
 version = "0.3.3"
-description = "Redox Packaging Utilities"
+description = "Lex Packaging Utilities"
 license = "MIT"
 authors = ["Jeremy Soller <jackpot51@gmail.com>"]
 repository = "https://gitlab.redox-os.org/redox-os/pkgutils"

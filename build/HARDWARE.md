@@ -1,6 +1,6 @@
 # Hardware Compatibility
 
-This document tracks the current hardware compatibility of Redox OS.
+This document tracks the current hardware compatibility of Lex OS.
 
 - [Why are hardware reports needed?](#why-are-hardware-reports-needed)
 - [What if my computer is customized?](#what-if-my-computer-is-customized)
@@ -39,7 +39,7 @@ The following limitations apply to any status.
 - Only Intel GPUs are supported, other GPU vendors use BIOS VESA or UEFI GOP
 - I2C devices aren't supported yet (PS/2 or USB devices should be used)
 - USB support varies on each device model because some USB devices require specific drivers (use input devices with standardized controls for more compatibility)
-- Automatic operating system discovery is not implemented in the boot loader yet (remember this before installing Redox)
+- Automatic operating system discovery is not implemented in the boot loader yet (remember this before installing Lex)
 
 ### Recommended
 
@@ -65,7 +65,7 @@ You will use this template to insert your computer on the table.
 |  |  |  |  |  |  |  |  |
 ```
 
-The Redox image date should use the [ISO format](https://en.wikipedia.org/wiki/ISO_8601)
+The Lex image date should use the [ISO format](https://en.wikipedia.org/wiki/ISO_8601)
 
 ### Table row ordering
 
@@ -84,7 +84,7 @@ Each "Vendor" has its own alphabetical order in "Model", independent from models
 
 ## Recommended
 
-| **Vendor** | **Model** | **Redox Version** | **Image Date** | **Variant** | **CPU Architecture** | **Motherboard Firmware** | **Report** |
+| **Vendor** | **Model** | **Lex Version** | **Image Date** | **Variant** | **CPU Architecture** | **Motherboard Firmware** | **Report** |
 |------------|-----------|-------------------|----------------|-------------|----------------------|--------------------------|------------|
 | Lenovo | IdeaPad Y510P | 0.8.0 | 2022-11-11 | desktop | x86-64 | BIOS, UEFI | Boots to Orbital |
 | System76 | Galago Pro (galp5) | 0.8.0 | 2022-11-11 | desktop | x86-64 | UEFI | Boots to Orbital |
@@ -92,7 +92,7 @@ Each "Vendor" has its own alphabetical order in "Model", independent from models
 
 ## Booting
 
-| **Vendor** | **Model** | **Redox Version** | **Image Date** | **Variant** | **CPU Architecture** | **Motherboard Firmware** | **Report** |
+| **Vendor** | **Model** | **Lex Version** | **Image Date** | **Variant** | **CPU Architecture** | **Motherboard Firmware** | **Report** |
 |------------|-----------|-------------------|----------------|-------------|----------------------|--------------------------|------------|
 | ASUS | Eee PC 900 | 0.8.0 | 2022-11-11 | desktop | i686 | BIOS | Boots to Orbital, No ethernet driver, Correct video mode not offered (firmware issue) |
 | ASUS | PRIME B350M-E (custom) | 0.9.0 | 2024-09-20 | desktop | x86-64 | UEFI | Partial support for the PS/2 keyboard, PS/2 mouse is broken |
@@ -116,7 +116,7 @@ Each "Vendor" has its own alphabetical order in "Model", independent from models
 
 ## Broken
 
-| **Vendor** | **Model** | **Redox Version** | **Image Date** | **Variant** | **CPU Architecture** | **Motherboard Firmware** | **Report** |
+| **Vendor** | **Model** | **Lex Version** | **Image Date** | **Variant** | **CPU Architecture** | **Motherboard Firmware** | **Report** |
 |------------|-----------|-------------------|----------------|-------------|----------------------|--------------------------|------------|
 | Apple | Mac Mini (Late 2012, Quad Core) | 0.9.0 | 2026-05-02 | desktop | x86-64 | EFI | Hangs after selecting boot device from boot menu, EFI 1.1 incompatibility? |
 | ASUS | PN41 | 0.8.0 | 2024-05-30 | server | x86-64 | Unknown | Aborts after panic in xhcid |

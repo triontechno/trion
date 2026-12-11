@@ -1,8 +1,8 @@
-# TRION Version 1 Native Application Profile
+# LEX Version 1 Native Application Profile
 
 **Status: implementation profile; runtime validation deferred.**
 
-This document defines the native executable and runtime contract for TRION Version 1. It describes the Redox-native ABI used by the system. It does not define or claim Linux, Windows, or macOS application compatibility.
+This document defines the native executable and runtime contract for LEX Version 1. It describes the Redox-native ABI used by the system. It does not define or claim Linux, Windows, or macOS application compatibility.
 
 ## Executable format
 
@@ -50,13 +50,13 @@ The argument and environment byte strings must not contain embedded NUL bytes. O
 
 ## Process, thread and signal runtime
 
-Process creation and image replacement use the native Redox process/thread descriptors and address-space interfaces. A successful in-place exec stages the new image and startup state before switching address spaces. The close-on-exec batch is validated by the kernel; if it fails after TLS deactivation, the saved TCB state is restored before returning the error. Process naming and process-group restrictions are applied only after image construction and close-on-exec handling succeed.
+Process creation and image replacement use the native Lex process/thread descriptors and address-space interfaces. A successful in-place exec stages the new image and startup state before switching address spaces. The close-on-exec batch is validated by the kernel; if it fails after TLS deactivation, the saved TCB state is restored before returning the error. Process naming and process-group restrictions are applied only after image construction and close-on-exec handling succeed.
 
 Native thread creation uses the relibc pthread layer and redox-rt clone/thread descriptors. Each thread receives a TCB, architecture-specific TLS activation, copied static TLS masters, and signal-control state. Thread exit is routed through the native thread status interface. Signal entry, architecture register save/restore, signal masks and return are implemented by redox-rt's architecture-specific signal runtime.
 
 ## Native system interfaces
 
-Native applications use the Redox syscall ABI and scheme interfaces. These are not Linux syscall numbers or Linux kernel semantics.
+Native applications use the Lex syscall ABI and scheme interfaces. These are not Linux syscall numbers or Linux kernel semantics.
 
 | Area | Native interface |
 |---|---|
@@ -68,7 +68,7 @@ Native applications use the Redox syscall ABI and scheme interfaces. These are n
 | Time | time scheme and native clock/timer interfaces |
 | Devices | device schemes and explicitly granted device descriptors |
 
-Applications must use the native runtime and services shipped in the TRION system image. Ordinary native ELF launches use native Redox namespace and descriptor authority; they do not automatically activate the restricted Stage H guest policy. The Stage H guest backend remains a separate, supervisor-authorized profile with bounded pre-opened descriptor grants. Neither profile provides arbitrary hardware access outside the existing device and scheme interfaces.
+Applications must use the native runtime and services shipped in the LEX system image. Ordinary native ELF launches use native Lex namespace and descriptor authority; they do not automatically activate the restricted Stage H guest policy. The Stage H guest backend remains a separate, supervisor-authorized profile with bounded pre-opened descriptor grants. Neither profile provides arbitrary hardware access outside the existing device and scheme interfaces.
 
 ## Explicitly unsupported
 

@@ -88,7 +88,7 @@ fn build_man_page(ident: &Ident, args: MacroArgs) -> (String, String, Ident) {
     let extra = "
 
 AUTHORS
-    The Ion developers, under the Redox OS organisation"
+    The Ion developers, under the Lex OS organisation"
         .to_string();
 
     let man = format!(

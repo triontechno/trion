@@ -160,7 +160,7 @@ impl Sb16 {
             log::info!("IRQs {:02X?} DMAs {:02X?}", self.irqs, self.dmas);
         }
 
-        // Set output sample rate to 44100 Hz (Redox OS standard)
+        // Set output sample rate to 44100 Hz (Lex OS standard)
         {
             let rate = 44100u16;
             self.dsp_write(0x41)?;

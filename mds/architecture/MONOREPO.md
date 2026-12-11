@@ -1,6 +1,6 @@
-# TRION source monorepo
+# LEX source monorepo
 
-TRION has three primary project directories (TRION = 3):
+LEX has three primary project directories (LEX = 3):
 
 - `build/` — the Redox-derived build system, recipes, configuration, toolchain setup, and image-generation machinery. The build tool's Rust source belongs in `build/code/`.
 - `src/` — OS component source trees (kernel, base system, filesystem, libc, shell, package tools, display system, and desktop apps), stored as ordinary tracked files rather than submodules.

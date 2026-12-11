@@ -1,6 +1,6 @@
-# TRION TIR runtime
+# LEX TIR runtime
 
-A bounded interpreter for the exact TRION TIR v1 subset currently emitted by the x86-64 translator:
+A bounded interpreter for the exact LEX TIR v1 subset currently emitted by the x86-64 translator:
 
 - `NOP`
 - `MOV_IMM64 rN <balanced-ternary-immediate>`

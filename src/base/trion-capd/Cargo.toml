@@ -1,6 +1,6 @@
 [package]
 name = "trion-capd"
-description = "TRION adaptive platform capability service"
+description = "LEX adaptive platform capability service"
 version = "0.1.0"
 edition = "2021"
 

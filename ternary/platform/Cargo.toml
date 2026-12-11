@@ -2,7 +2,7 @@
 name = "trion-platform"
 version = "0.2.0"
 edition = "2024"
-description = "Target capability discovery and adaptive runtime integration for TRION"
+description = "Target capability discovery and adaptive runtime integration for LEX"
 license = "MIT"
 
 [dependencies]

@@ -1,5 +1,5 @@
 [unit]
-description = "TRION adaptive platform capability service"
+description = "LEX adaptive platform capability service"
 requires_weak = ["40_hwd.service", "40_pcid-spawner-initfs.service"]
 
 [service]

@@ -21,7 +21,7 @@ The `trion-telemetry` crate adds:
 - bounded rolling sample windows;
 - JSON schema round-trip tests.
 
-The Redox collector reads aggregate CPU counters from `/scheme/sys/stat` and is exposed at `/scheme/trion/telemetry` (PR #37). CPU utilization is unavailable until two valid samples exist. Missing memory, storage, network, thermal and power metrics remain unavailable (`null`); they are never fabricated as zero or inferred from a different device.
+The Lex collector reads aggregate CPU counters from `/scheme/sys/stat` and is exposed at `/scheme/trion/telemetry` (PR #37). CPU utilization is unavailable until two valid samples exist. Missing memory, storage, network, thermal and power metrics remain unavailable (`null`); they are never fabricated as zero or inferred from a different device.
 
 ## Not yet implemented or verified
 
@@ -34,7 +34,7 @@ The Redox collector reads aggregate CPU counters from `/scheme/sys/stat` and is 
 
 ## Next gates
 
-1. Add capability-aware collectors using existing Redox interfaces and report unsupported metrics explicitly.
+1. Add capability-aware collectors using existing Lex interfaces and report unsupported metrics explicitly.
 2. Integrate memory-pressure observation with the actual memory manager/reclaim path; do not simulate reclaim in userspace.
 3. Define service budgets and enforce them through supported process/resource controls.
 4. Extend benchmarks to boot, idle, launch, filesystem and network workloads.

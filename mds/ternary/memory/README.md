@@ -1,4 +1,4 @@
-# TRION packed ternary memory
+# LEX packed ternary memory
 
 This crate stores five balanced trits in one ordinary byte. It is a logical ternary representation backed by binary storage.
 

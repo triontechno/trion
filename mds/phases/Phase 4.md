@@ -1,4 +1,4 @@
-# TRION OS — Phase 4: Application, Gaming and Developer Ecosystem
+# LEX OS — Phase 4: Application, Gaming and Developer Ecosystem
 
 **Status:** Planning baseline; implementation has not started.
 **Parent roadmap:** ROADMAP.md
@@ -7,7 +7,7 @@
 
 ## 1. Mission
 
-Make TRION useful for real work and play by establishing a dependable native application platform, a measurable graphics and gaming stack, a practical developer environment, and a carefully scoped compatibility ecosystem.
+Make LEX useful for real work and play by establishing a dependable native application platform, a measurable graphics and gaming stack, a practical developer environment, and a carefully scoped compatibility ecosystem.
 
 Phase 4 builds on the platform contracts from Phase 3. It must not hide missing drivers, security enforcement, storage guarantees, or update recovery behind application-level work. Planning may proceed while Phase 3's ISO/QEMU gate is closed; Phase 4 implementation should begin only after the required Phase 3 release blockers are accepted or explicitly deferred with evidence.
 
@@ -27,7 +27,7 @@ Phase 4 builds on the platform contracts from Phase 3. It must not hide missing 
 
 ### P4-A — Native application contract and SDK
 
-1. Audit the current Redox native ABI, process model, schemes, IPC, package metadata, and application launch path.
+1. Audit the current Lex native ABI, process model, schemes, IPC, package metadata, and application launch path.
 2. Define a versioned native application manifest: identity, version, architecture, entry point, declared capabilities, dependencies, resources, and signing metadata.
 3. Define stable SDK APIs for lifecycle, filesystem access, IPC, networking, settings, notifications, input, display, and accessibility.
 4. Define ABI/API compatibility rules, deprecation policy, error handling, and feature discovery.
@@ -48,7 +48,7 @@ Phase 4 builds on the platform contracts from Phase 3. It must not hide missing 
 
 ### P4-C — Native UI and system API foundations
 
-1. Inventory the existing Redox display/windowing stack and determine what can be upstreamed or reused.
+1. Inventory the existing Lex display/windowing stack and determine what can be upstreamed or reused.
 2. Define toolkit-neutral UI contracts before selecting or extending a widget toolkit.
 3. Establish shared primitives for windows, surfaces, text, input, accessibility, clipboard, drag-and-drop, localization, and high-DPI scaling.
 4. Coordinate reusable primitives with Phase 6; do not attempt the complete desktop shell in Phase 4.
@@ -128,7 +128,7 @@ Security review, accessibility, localization, performance measurement, and docum
 ## 5. Initial planning questions to resolve before implementation
 
 - Which reference x86-64 devices and GPUs are the first supported developer and gaming targets?
-- Which existing Redox app/graphics components are retained, upstreamed, replaced, or wrapped?
+- Which existing Lex app/graphics components are retained, upstreamed, replaced, or wrapped?
 - What is the first stable native ABI/API version and its compatibility guarantee?
 - Which three native apps best exercise the SDK without creating an unnecessary app catalogue?
 - Which Windows/Linux/macOS application cohorts have the highest value and realistic service/API coverage?

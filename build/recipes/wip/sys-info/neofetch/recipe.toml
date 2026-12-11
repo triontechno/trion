@@ -1,4 +1,4 @@
-#TODO Add Redox OS on the Bash script
+#TODO Add Lex OS on the Bash script
 [source]
 git = "https://github.com/dylanaraps/neofetch"
 rev = "60d07dee6b76769d8c487a40639fb7b5a1a7bc85"

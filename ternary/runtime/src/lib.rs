@@ -1,4 +1,4 @@
-//! Bounded interpreter for TRION TIR v1.
+//! Bounded interpreter for LEX TIR v1.
 //!
 //! The runtime executes the explicitly supported TIR subset on the host CPU.
 //! It is a user-space interpreter, not native ternary hardware or a kernel loader.

@@ -1,4 +1,4 @@
-# TRION Phase 2 — Stage C: TIR Execution Foundation
+# LEX Phase 2 — Stage C: TIR Execution Foundation
 
 **Status:** Implemented and CI-verified in main  
 **Prerequisites:** Stage A adaptive policy and Stage B checked packed memory  

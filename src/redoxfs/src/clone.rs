@@ -25,7 +25,7 @@ fn clone_at<D: Disk, E: Disk, F: FnMut(u64)>(
         let node_ptr_old = entry.node_ptr();
         let node_old = tx_old.read_tree(node_ptr_old)?;
 
-        //TODO: this slows down the clone, but Redox has issues without this (Linux is fine)
+        //TODO: this slows down the clone, but Lex has issues without this (Linux is fine)
         if tx.write_cache.len() > 64 {
             tx.sync(false)?;
         }

@@ -88,7 +88,7 @@ unsafe extern "C" fn start(args_ptr: *const KernelArgs) -> ! {
                 dtb::serial::init_early(dtb);
             }
 
-            info!("Redox OS starting...");
+            info!("Lex OS starting...");
             args.print();
 
             // Initialize RMM

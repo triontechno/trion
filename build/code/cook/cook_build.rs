@@ -621,6 +621,17 @@ pub fn get_sub_target_dir(target_dir: &Path, sub_path: &str) -> PathBuf {
     target_dir.join(sub_path)
 }
 
+fn clear_deps_dirs(deps_dir: &Path, deps_dir_tmp: &Path) -> Result<()> {
+    // Remove a previous incomplete build before creating a fresh temporary tree.
+    if deps_dir_tmp.exists() {
+        fs::remove_all(deps_dir_tmp)?;
+    }
+    if deps_dir.exists() {
+        fs::remove_all(deps_dir)?;
+    }
+    Ok(())
+}
+
 fn build_deps_dir(
     logger: &PtyOut,
     deps_dir: &PathBuf,
@@ -640,7 +651,7 @@ fn build_deps_dir(
     };
     let tags_dir = deps_dir.join(".tags");
     if tags_dir.is_dir() {
-        // check all files present and exact
+        // Reuse the directory only when its tag set and every package hash match.
         let mut cached = fs::check_files_present(
             &tags_dir,
             &dep_pkgars
@@ -654,33 +665,36 @@ fn build_deps_dir(
                 let Ok(tag_hash) = blake3::Hash::from_hex(fs::read_to_string(&tag_file)?) else {
                     log_to_pty!(
                         logger,
-                        "DEBUG: updating {:?}: {:?} is absent",
-                        deps_dir.file_name().unwrap().display(),
+                        "DEBUG: invalid dependency cache tag for {:?}",
                         name.as_str(),
                     );
                     cached = false;
-                    continue;
+                    break;
                 };
                 let pkgar_hash = PackageFile::new(pkgar_path, &pkey_file)?.header().blake3;
                 if *tag_hash.as_bytes() != pkgar_hash {
                     log_to_pty!(
                         logger,
-                        "DEBUG: updating {:?}: {:?} is updated",
-                        deps_dir.file_name().unwrap().display(),
+                        "DEBUG: dependency cache is stale for {:?}",
                         name.as_str(),
                     );
                     cached = false;
+                    break;
                 }
             }
         }
         if cached {
             return Ok(true);
         }
-        fs::remove_all(deps_dir)?;
     }
 
-    // Create sysroot.tmp
+    // An interrupted or older cache can leave a populated destination without
+    // .tags. The previous code only removed deps_dir when .tags existed, so the
+    // final rename failed with ENOTEMPTY. Clear both stale paths before rebuilding.
     let deps_dir_tmp = deps_dir.with_added_extension("tmp");
+    clear_deps_dirs(deps_dir, &deps_dir_tmp)?;
+
+    // Create sysroot.tmp
     fs::create_dir_clean(&deps_dir_tmp)?;
     let tags_dir = deps_dir_tmp.join(".tags");
     let usr_dir = deps_dir_tmp.join("usr");
@@ -842,6 +856,39 @@ fn hint_incorrect_pkey(logger: &PtyOut, source_pubkey: &Path, source_pkgar: &Pat
 #[cfg(test)]
 mod tests {
     use std::os::unix;
+
+    #[test]
+    fn stale_dependency_dirs_without_tags_are_removed_before_rebuild() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "cookbook-deps-cache-recovery-{}-{nonce}",
+            std::process::id()
+        ));
+        let deps = root.join("toolchain");
+        let tmp = root.join("toolchain.tmp");
+
+        std::fs::create_dir_all(&deps).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(deps.join("orphaned-cache-file"), b"stale").unwrap();
+        std::fs::write(tmp.join("interrupted-build-file"), b"partial").unwrap();
+
+        super::clear_deps_dirs(&deps, &tmp).unwrap();
+
+        assert!(!deps.exists(), "stale destination must be removed");
+        assert!(!tmp.exists(), "stale temporary directory must be removed");
+
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("fresh-file"), b"fresh").unwrap();
+        std::fs::rename(&tmp, &deps).unwrap();
+        assert!(deps.join("fresh-file").is_file());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn file_system_loop_no_infinite_loop() {

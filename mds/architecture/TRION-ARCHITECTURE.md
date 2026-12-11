@@ -1,15 +1,15 @@
-# TRION OS — Adaptive Binary/Ternary Architecture Specification
+# LEX OS — Adaptive Binary/Ternary Architecture Specification
 
 **Status:** Architecture baseline approved from the 20-question design review  
 **Version:** 1.0  
-**Scope:** TRION OS, its runtime/toolchain, and future TRION computing hardware  
+**Scope:** LEX OS, its runtime/toolchain, and future LEX computing hardware  
 **Normative language:** MUST, MUST NOT, SHOULD, and MAY are requirements terms.
 
 ## 1. Vision
 
-TRION is an adaptive computing system, not a binary-only operating system with ternary decorations and not a ternary-only system that abandons practical compatibility.
+LEX is an adaptive computing system, not a binary-only operating system with ternary decorations and not a ternary-only system that abandons practical compatibility.
 
-TRION MUST support binary and ternary representations and select between them at subsystem and workload boundaries. Ternary is a first-class design target; binary remains first-class for compatibility, hardware interfaces, and cases where it is technically superior.
+LEX MUST support binary and ternary representations and select between them at subsystem and workload boundaries. Ternary is a first-class design target; binary remains first-class for compatibility, hardware interfaces, and cases where it is technically superior.
 
 The ultimate ambition combines all four goals:
 1. Make ternary a practical alternative to binary.
@@ -17,7 +17,7 @@ The ultimate ambition combines all four goals:
 3. Create a hybrid architecture capable of exceeding conventional binary systems.
 4. Build an adaptive computing ecosystem that uses whichever number system and technology delivers the best verified result.
 
-The long-term adoption sequence is intentionally deferred. TRION will not force a premature binary-to-ternary migration schedule.
+The long-term adoption sequence is intentionally deferred. LEX will not force a premature binary-to-ternary migration schedule.
 
 ## 2. Governing principles
 
@@ -32,7 +32,7 @@ The long-term adoption sequence is intentionally deferred. TRION will not force 
 
 ## 3. Representation model
 
-TRION distinguishes:
+LEX distinguishes:
 - **Binary values:** conventional bit strings, bytes, and machine integers.
 - **Balanced ternary (B3):** logical digits {-1, 0, +1}, used by the Phase 1 arbitrary-precision integer implementation.
 - **Unbalanced ternary (U3):** positional digits {0, 1, 2}, used by Phase 1 checked packing APIs.
@@ -88,11 +88,11 @@ A hybrid path means that a workload can use ternary internally and convert at a 
 
 The kernel MUST be representation-neutral at stable interfaces. Subsystems MAY use B3/U3 values internally where the data model and measurements justify it. Hardware-facing code MUST use the exact ABI and register layout required by the actual processor or device.
 
-The CPU strategy MUST query or receive declared target capabilities. Software-emulated ternary arithmetic is not native ternary instruction execution. A future TRION processor may expose native ternary instructions and registers; the OS MUST distinguish that path from software emulation.
+The CPU strategy MUST query or receive declared target capabilities. Software-emulated ternary arithmetic is not native ternary instruction execution. A future LEX processor may expose native ternary instructions and registers; the OS MUST distinguish that path from software emulation.
 
 ### 5.2 Languages, compiler, and executable engine
 
-TRION MUST preserve support for established binary-oriented languages and provide a path for a native ternary language. The compiler MUST retain source-language semantics and select representations only where legal and beneficial.
+LEX MUST preserve support for established binary-oriented languages and provide a path for a native ternary language. The compiler MUST retain source-language semantics and select representations only where legal and beneficial.
 
 Application compatibility uses one direct executable engine. It loads supported source executable formats, validates their native image structures, decodes source machine instructions at runtime, and executes them under a controlled guest process model. It MUST NOT require application-to-TIR translation, TRIONEX packaging, or generated intermediate executables. Windows PE and macOS Mach-O compatibility services remain separate platform layers over shared execution primitives.
 
@@ -100,7 +100,7 @@ The former binary/ternary application translator and TRIONEX execution path are 
 
 ### 5.3 Executable formats and compatibility
 
-The OS MUST load supported existing binary executables appropriate to its supported architecture and ABI through the direct executable engine. TRION does not require a translated intermediate or TRIONEX container for application execution.
+The OS MUST load supported existing binary executables appropriate to its supported architecture and ABI through the direct executable engine. LEX does not require a translated intermediate or TRIONEX container for application execution.
 
 The loader MUST identify formats explicitly, validate headers/sections/lengths, and reject unsupported or malformed inputs. TIR is not an application executable format. Compatibility services MUST NOT claim success unless the program's behavior is preserved.
 
@@ -115,9 +115,9 @@ On conventional binary RAM, ternary values are software-encoded in binary storag
 
 ### 5.5 Storage and the information-density goal
 
-TRION SHOULD investigate ternary representation and packing as a storage-efficiency strategy. It MUST measure the complete on-disk result, including metadata, alignment, indexes, checksums, framing, conversion, and device behavior.
+LEX SHOULD investigate ternary representation and packing as a storage-efficiency strategy. It MUST measure the complete on-disk result, including metadata, alignment, indexes, checksums, framing, conversion, and device behavior.
 
-The design discussion included a 40 GB binary to 25 GB ternary aspiration. This is a research target, not an accepted compression ratio or a guaranteed physical storage saving. A trit carries log2(3) bits of representational information, but conventional binary SSDs/HDDs still store bytes and require an actual packing scheme. TRION MUST publish measured results before making capacity claims.
+The design discussion included a 40 GB binary to 25 GB ternary aspiration. This is a research target, not an accepted compression ratio or a guaranteed physical storage saving. A trit carries log2(3) bits of representational information, but conventional binary SSDs/HDDs still store bytes and require an actual packing scheme. LEX MUST publish measured results before making capacity claims.
 
 Existing filesystem and block-device formats MUST remain readable/writable through their required binary interfaces until a versioned ternary-aware format, migration, recovery, and interoperability strategy is separately approved.
 
@@ -127,7 +127,7 @@ GPU representation selection MUST follow actual device capabilities and measured
 
 ### 5.7 Networking
 
-Conventional Ethernet, Wi-Fi, IP, TCP, UDP, TLS, and other established interfaces remain binary-compatible. TRION MAY use ternary representations internally for selected algorithms or buffers, but conversion MUST occur at the defined wire/device boundary. A new ternary-native network protocol is not assumed by this specification.
+Conventional Ethernet, Wi-Fi, IP, TCP, UDP, TLS, and other established interfaces remain binary-compatible. LEX MAY use ternary representations internally for selected algorithms or buffers, but conversion MUST occur at the defined wire/device boundary. A new ternary-native network protocol is not assumed by this specification.
 
 ### 5.8 Security and cryptography
 

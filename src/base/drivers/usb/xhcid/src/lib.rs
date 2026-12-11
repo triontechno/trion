@@ -1,6 +1,6 @@
 //! The eXtensible Host Controller Interface (XHCI) Daemon Interface
 //!
-//! This crate implements the driver interface for interacting with the Redox xhcid daemon from
+//! This crate implements the driver interface for interacting with the Lex xhcid daemon from
 //! another userspace process.
 //!
 //! XHCI is a standard for the USB Host Controller interface specified by Intel that provides a
