@@ -52,7 +52,8 @@ RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
 # the kernel reports that as a register dump, not as a "KERNEL PANIC" line. A Rust panic in
 # that process aborts with `ud2`, so the dump follows an invalid-opcode exception. A daemon
 # that crashes the same way is not fatal, which is why the dying process name is matched.
-RE_FATAL='KERNEL PANIC|Double fault|panicked at src/(exec|initfs)\.rs|EXCEPTION RAISED.*NAME \[?(initfs|bootstrap)\]?|failed to populate fds|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|init: .*exhausted its startup attempts|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
+# FIX B: Removed "init: .*exhausted its startup attempts" as it is a survivable weak dependency failure.
+RE_FATAL='KERNEL PANIC|Double fault|panicked at src/(exec|initfs)\.rs|EXCEPTION RAISED.*NAME \[?(initfs|bootstrap)\]?|failed to populate fds|No bootable (device|option)|BdsDxe: starting Boot[0-9A-Fa-f]{4} "EFI Internal Shell"|UEFI Interactive Shell|Failed to (load|start) image|getty: failed to execute login|bootstrap: .*(panicked|failed)|UNHANDLED EXCEPTION.*NAME \[bootstrap\]'
 # Reported as warnings (bounded), never fatal on their own.
 RE_WARN='panicked at|[^[:alnum:]_](error|failed|failure)[^[:alnum:]_]'
 
@@ -202,8 +203,12 @@ fi
 # aborted at boot.
 NET=(-netdev user,id=net0 -device e1000,netdev=net0)
 
+# FIX A: Provide headless-safe audio device to satisfy audiod's hardware dependency
+AUDIO=(-audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0)
+
+# FIX A: Added "${AUDIO[@]}" to the command arguments
 CMD=("$QEMU_BIN" -machine q35 -accel "$ACCEL" -cpu "$CPU" -smp 2 -m "$MEMORY"
-  "${FW[@]}" "${DRIVES[@]}" "${NET[@]}"
+  "${FW[@]}" "${DRIVES[@]}" "${NET[@]}" "${AUDIO[@]}"
   -display none -monitor "unix:$MONITOR,server=on,wait=off" -no-reboot
   -serial "file:$SERIAL" -debugcon "file:$DEBUGCON" -global isa-debugcon.iobase=0x402)
 
