@@ -4,7 +4,7 @@ use scheme_utils::FpathWriter;
 use syscall::data::Stat;
 use syscall::dirent::{DirEntry, DirentBuf, DirentKind};
 use syscall::error::{Error, Result, EACCES, EBADF, EIO, EISDIR, ENOENT, ENOTDIR};
-use syscall::flag::{MODE_DIR, MODE_FILE, O_DIRECTORY, O_RDWR, O_WRONLY};
+use syscall::flag::{MODE_DIR, MODE_FILE, O_DIRECTORY, O_WRONLY};
 use syscall::schemev2::NewFdFlags;
 use trion_telemetry::redox::RedoxSysStatCollector;
 use trion_telemetry::ResourceSnapshot;
@@ -20,6 +20,17 @@ const FILE_NAMES: &[&str] = &[
     "hardware-evidence",
     "telemetry",
 ];
+
+/// Whether an open request asks for write access.
+///
+/// Redox encodes the access mode as `O_RDONLY = 0x1_0000`, `O_WRONLY = 0x2_0000` and
+/// `O_RDWR = 0x3_0000`, so `O_RDWR` contains the `O_RDONLY` bit. A mask such as
+/// `O_WRONLY | O_RDWR` therefore also matches a plain read-only open and denies every
+/// reader. The write bit alone identifies both `O_WRONLY` and `O_RDWR`, and leaves
+/// `O_RDONLY` (and a request with no access-mode bits) as read access.
+fn requests_write_access(flags: usize) -> bool {
+    flags & O_WRONLY != 0
+}
 
 pub struct CapabilityScheme {
     capabilities: Vec<u8>,
@@ -103,7 +114,7 @@ impl SchemeSync for CapabilityScheme {
         if flags & O_DIRECTORY != 0 {
             return Err(Error::new(ENOTDIR));
         }
-        if flags & (O_WRONLY | O_RDWR) != 0 {
+        if requests_write_access(flags) {
             return Err(Error::new(EACCES));
         }
 
@@ -242,6 +253,7 @@ impl SchemeSync for CapabilityScheme {
 #[cfg(test)]
 mod tests {
     use syscall::dirent::DirentIter;
+    use syscall::flag::{O_RDONLY, O_RDWR};
 
     use super::*;
 
@@ -310,6 +322,63 @@ mod tests {
         assert_eq!(stat.st_size, initial.len() as u64);
         scheme.fcntl(TELEMETRY_ID, 0, 0, &ctx).unwrap();
         assert_eq!(scheme.telemetry_report, initial);
+    }
+
+    /// Regression for the boot blocker: `trion-cap-check` reads each report with
+    /// `std::fs::read_to_string`, which opens with `O_RDONLY`. Because `O_RDWR` contains the
+    /// `O_RDONLY` bit, the former `O_WRONLY | O_RDWR` mask denied every reader with EACCES.
+    #[test]
+    fn read_only_open_is_granted_for_every_report() {
+        let mut scheme = CapabilityScheme::new(
+            "capability-report".into(),
+            "runtime-policy".into(),
+            "hardware-evidence".into(),
+        );
+        let ctx = caller();
+        for name in FILE_NAMES {
+            for flags in [O_RDONLY, 0] {
+                let opened = scheme.openat(ROOT_ID, name, flags, 0, &ctx);
+                assert!(
+                    matches!(opened, Ok(OpenResult::ThisScheme { .. })),
+                    "read-only open of {name} with flags {flags:#x} must be granted"
+                );
+            }
+        }
+        // The same open followed by a read returns the report text.
+        let Ok(OpenResult::ThisScheme { number, .. }) =
+            scheme.openat(ROOT_ID, "capabilities", O_RDONLY, 0, &ctx)
+        else {
+            panic!("capabilities must open read-only");
+        };
+        let mut output = [0u8; 32];
+        let read = scheme.read(number, &mut output, 0, 0, &ctx).unwrap();
+        assert_eq!(&output[..read], b"capability-report");
+    }
+
+    #[test]
+    fn write_access_is_denied_for_every_report() {
+        let mut scheme = CapabilityScheme::new(String::new(), String::new(), String::new());
+        let ctx = caller();
+        for name in FILE_NAMES {
+            for flags in [O_WRONLY, O_RDWR, O_RDONLY | O_WRONLY] {
+                assert!(
+                    matches!(
+                        scheme.openat(ROOT_ID, name, flags, 0, &ctx),
+                        Err(error) if error.errno == EACCES
+                    ),
+                    "write access to {name} with flags {flags:#x} must be denied"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn write_access_detection_follows_the_access_mode_encoding() {
+        assert!(!requests_write_access(0));
+        assert!(!requests_write_access(O_RDONLY));
+        assert!(!requests_write_access(O_RDONLY | O_DIRECTORY));
+        assert!(requests_write_access(O_WRONLY));
+        assert!(requests_write_access(O_RDWR));
     }
 
     #[test]
