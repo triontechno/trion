@@ -126,7 +126,7 @@ The bidirectional bridge remains a representation/data compatibility concept whe
 
 ## 6. Memory decisions
 
-- The selected direction is ternary-oriented logical memory with a binary compatibility bridge for conventional hardware.
+- Direction (revised 2026-12-13, see history): memory is adaptive per Q5 (binary or packed ternary by hardware, workload and efficiency). The earlier "ternary-oriented logical memory with a binary compatibility bridge" wording is superseded. Packed ternary for general memory on binary hardware is on hold; it is enabled per data structure or workload only when a benchmark on the target shows a net benefit.
 - Five balanced trits are packed into one ordinary byte in the current Stage B representation.
 - Mapping: `-1 → 0`, `0 → 1`, `+1 → 2`.
 - Packing formula: `byte = d0 + 3*d1 + 9*d2 + 27*d3 + 81*d4`.
@@ -273,4 +273,5 @@ When a decision changes:
 - **2026-11-08:** Initial consolidated decision record created from retained project memory, prior-conversation summaries, and the current `main` architecture/phase documents. Missing quiz option text and unresolved answers are explicitly identified rather than inferred.
 - **2026-11-08:** Re-ran Q1–Q7 interactively and recorded the user's explicit answers (all C) with their confirmed meanings. Q8–Q20 retained from the recovered quiz record; Q16 remains unresolved and unavailable option wording remains explicitly unknown.
 
+- **2026-12-13:** Adopted the v2 performance architecture (`TRION-ARCHITECTURE.md` version 2.0, section 11). Previous: hybrid binary/ternary with ternary-oriented RAM as the stated memory direction and no performance tiers. New: ternary is used on any path where it measures better than binary on the real target, conversion cost included; communication with hardware stays binary; interfaces carry an explicit representation tag and capability probe so no kernel rewrite is needed to adopt ternary later. Reason: the repository benchmark showed software ternary 60× to 144× slower than binary on general code on a binary CPU, and 5-trits-per-byte packing saves no capacity. Owner answers recorded: ternary wherever it is better, hardware communication excepted; GPU order Intel, then AMD, then NVIDIA; background services kept as minimal as possible at every tier; the v2 plan rewrites the architecture specification rather than adding an addendum; which games define success is decided as work proceeds. Retired: the 40 GB to 25 GB capacity claim. On hold: ternary RAM with binary translation on binary hardware.
 - **2026-11-25:** Added the cross-platform requirements matrix and consolidated Phases 3–6 roadmap from the supplied macOS/Windows comparison, the LEX vision, the recovered 20-question decisions and current repository implementation records. Phase 3 is defined as Core Platform and Hardware Excellence. Source comparison claims are treated as input, not independently verified benchmark evidence.

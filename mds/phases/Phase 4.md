@@ -66,7 +66,10 @@ Phase 4 builds on the platform contracts from Phase 3. It must not hide missing 
 6. Publish repeatable native graphics and game benchmarks on integrated and discrete GPU profiles.
 7. Permit anti-cheat only through an explicit trusted security model; never grant kernel privileges as a compatibility shortcut.
 
-**Deliverables:** graphics capability matrix, driver/API plan, audio/input contracts, benchmark harness, security model for games.
+8. Treat hardware-accelerated 3D as the first blocking item: the repository currently has an Intel graphics driver (Kaby Lake, Comet Lake, Tiger Lake, Alder Lake-P), VESA and virtio GPU drivers, and Mesa configured for software rendering only; no AMD or NVIDIA driver exists. Driver order: Intel, then AMD, then NVIDIA where documentation allows.
+9. Measure against the performance tiers (T0 to T3) in `TRION-ARCHITECTURE.md` section 11.2, using frame time including the slowest 1% of frames, input latency, free RAM during play and idle RAM.
+
+**Deliverables:** graphics capability matrix, driver/API plan, audio/input contracts, benchmark harness, security model for games, published tier report on named reference PCs.
 
 ### P4-E — Compatibility research and application cohorts
 
@@ -156,7 +159,7 @@ These decisions must be recorded in the project decision log with source evidenc
 
 Before the first implementation PR, publish:
 - the Phase 3 exit-gate evidence or explicit approved deferrals;
-- the reference-hardware matrix;
+- the reference-hardware matrix, with one named PC per tier T0 to T3 including a real 4 GB machine (a virtual machine may cover boot and memory-limit tests only);
 - the native ABI/API decision;
 - the app manifest and permission threat model;
 - the graphics/peripheral capability inventory;

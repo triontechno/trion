@@ -1,9 +1,11 @@
 # LEX OS — Adaptive Binary/Ternary Architecture Specification
 
 **Status:** Architecture baseline approved from the 20-question design review  
-**Version:** 1.0  
+**Version:** 2.0 (2026-12-13) — adds the performance architecture (section 11) and aligns the memory and vision sections with measured evidence  
 **Scope:** LEX OS, its runtime/toolchain, and future LEX computing hardware  
 **Normative language:** MUST, MUST NOT, SHOULD, and MAY are requirements terms.
+
+> **v2 summary.** Lex uses ternary on any path where it measures better than binary on the real target, conversion cost included. Communication with hardware stays binary. On today's binary PCs the repository benchmark shows binary winning general-purpose code by roughly 60× to 144× (see section 11.1), so every path starts on binary and switches only on evidence. The product goal is that any PC, old or new, delivers the best performance its hardware allows, defined as measurable tiers (section 11.2).
 
 ## 1. Vision
 
@@ -18,6 +20,8 @@ The ultimate ambition combines all four goals:
 4. Build an adaptive computing ecosystem that uses whichever number system and technology delivers the best verified result.
 
 The long-term adoption sequence is intentionally deferred. LEX will not force a premature binary-to-ternary migration schedule.
+
+Rule of use (v2): ternary is used wherever it is better than binary; communication with hardware is the exception and stays binary. "Better" means a reproducible benchmark on the real target, including conversion cost. Interfaces carry an explicit representation tag and a capability probe so a path can move to ternary later without rewriting the kernel.
 
 ## 2. Governing principles
 
@@ -106,7 +110,7 @@ The loader MUST identify formats explicitly, validate headers/sections/lengths, 
 
 ### 5.4 Memory and RAM
 
-The user-selected direction is ternary-oriented RAM with translation for binary compatibility. The implementation MUST separate three layers:
+Memory is adaptive (decision Q5, answer C): binary or packed ternary according to hardware, workload and efficiency. This supersedes the earlier "ternary-oriented RAM with translation" wording. On conventional binary RAM, packed ternary is on hold for general memory: it adds conversion cost and saves no capacity (5 trits per byte reaches 99% of the theoretical density, so 40 GB of data still occupies about 40.4 GB). It MAY be enabled per data structure or workload, such as ternary-weight model storage, when a benchmark on the target shows a net benefit. The implementation MUST separate three layers:
 1. logical memory values and data structures, which may use B3/U3 representations;
 2. physical memory devices and controllers, which expose their actual binary or future ternary capabilities;
 3. device/driver/DMA/MMIO interfaces, which retain the hardware-defined layout.
@@ -200,3 +204,45 @@ The architecture is accepted as implemented only when:
 - no performance, storage, energy, or security advantage is claimed without reproducible evidence.
 
 This document records the 20-question architecture decisions. It does not certify unimplemented hardware or software capabilities.
+
+## 11. Performance architecture (v2)
+
+### 11.1 Evidence
+
+The Phase 2 benchmark (`ternary/benchmarks`, release build, 20,000 values, one 2-vCPU Xeon, 2026-12-12) measured median times of 13 µs for binary addition, 0.79 ms for a packed-trit round trip (about 60× slower), 1.44 ms for the hybrid path (about 110×) and 1.89 ms for balanced-ternary addition (about 144×). This is a single-host diagnostic and the ternary type is not optimized; it shows that software ternary on a CPU with no ternary instructions cannot match a one-instruction binary add. It does not show that ternary can never win: candidates such as ternary-weight model storage must be measured separately. Known benchmark gaps to fix: compare against a tight binary baseline, include boundary conversions for every path, validate the packed-path checksum against the real result, and add large streaming-memory and frame-time workloads.
+
+At the time of writing no kernel, relibc or driver code uses ternary; only a boot-time probe in `trion-capd` exercises it and no component consumes its selection.
+
+### 11.2 Goal and performance tiers
+
+LEX MUST deliver the best performance each PC's hardware can physically provide and MUST NOT waste what the hardware has. LEX does not control GPU speed, game requirements or publisher anti-cheat/DRM decisions, so it MUST NOT promise that every game runs at 60 FPS on every PC. Claims are per-tier contracts, measured on named reference PCs and published as pass or fail:
+
+| Tier | Typical PC | Proposed contract (to be confirmed by measurement) |
+|---|---|---|
+| T0 | 2 GB RAM, old integrated graphics | Full desktop; classic and lightweight games without stutter |
+| T1 | 4 GB RAM, integrated graphics | Esports and indie titles at a steady 60 FPS with upscaling |
+| T2 | 8 GB RAM, mid-range or integrated GPU | Most popular games at 1080p, 60 FPS, medium settings |
+| T3 | 16 GB+ RAM, discrete GPU | Full-quality gaming; LEX overhead within a few percent of the best alternative |
+
+Metrics: frame time including the slowest 1% of frames, input latency, free RAM while a game runs, idle RAM. Average FPS alone MUST NOT be used as the success measure. A virtual machine MAY serve as the reference for boot and memory-limit tests (for example 512 MB and 2 GB) but cannot measure GPU or frame-time performance; real hardware is required for T1 to T3 contracts.
+
+### 11.3 Layers
+
+From the hardware up: binary hardware; kernel and drivers (Redox-derived, binary at every hardware boundary); the performance core (hardware profiler selecting a tier profile at boot, compressed RAM, service governor with minimal background services at every tier, frame-time and memory telemetry building on `trion-telemetry`); the game platform (Game Mode scheduling class, frame pacing, built-in upscaler, shader cache, asset streaming, low-latency audio and input); built-in compatibility without virtualization (Win32 and Linux interfaces, DirectX-to-Vulkan mapping, per-game status matrix); applications. A single ISO carries all profiles; the hardware profiler selects the tier and the user selects a role (gaming, workstation, media, server or kiosk, revival).
+
+### 11.4 Graphics gap
+
+The repository today contains an Intel graphics driver (Kaby Lake, Comet Lake, Tiger Lake, Alder Lake-P device IDs), a VESA driver and a virtio GPU driver, and Mesa is configured for software rendering only. There is no AMD or NVIDIA driver and no hardware-accelerated 3D path. Hardware-accelerated graphics is therefore the first blocking item of the performance work. GPU order: Intel, then AMD, then NVIDIA where documentation allows. Any reuse of open driver or translation-layer code MUST pass Phase 8 provenance and license review.
+
+### 11.5 Gates
+
+1. Phase 3 ISO milestone reaches C.
+2. Foundation: this specification and the decision log reconciled, benchmark harness corrected, hardware profiler v0, reference PCs and games named, baselines recorded.
+3. Real graphics: hardware 3D on Intel, hardware Vulkan, frame-time telemetry; a native Vulkan demo meets its target on one T2 PC.
+4. Performance core: compressed RAM, service governor, Game Mode, frame pacer, upscaler; idle RAM and slowest-1% targets met on T1.
+5. Game compatibility: Win32 cohort and DirectX-to-Vulkan layer; the first five games meet their tier contracts.
+6. Widen: AMD, then NVIDIA, T0 to T3 coverage, role profiles; published tier report on named PCs.
+
+### 11.6 Hard limits
+
+Games that depend on kernel-level anti-cheat are not expected to run, because Phase 4 forbids granting kernel privileges as a compatibility shortcut; each game is judged individually and published in the status matrix. Which games define success is decided as work proceeds.
