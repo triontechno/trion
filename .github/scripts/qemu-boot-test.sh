@@ -203,12 +203,10 @@ fi
 # aborted at boot.
 NET=(-netdev user,id=net0 -device e1000,netdev=net0)
 
-# FIX A: Provide headless-safe audio device to satisfy audiod's hardware dependency
-AUDIO=(-audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0)
-
-# FIX A: Added "${AUDIO[@]}" to the command arguments
+# FIX B ONLY: No artificial audio hardware added to avoid TCG hangs. 
+# The script will now tolerate the survivable audiod weak-dependency failure.
 CMD=("$QEMU_BIN" -machine q35 -accel "$ACCEL" -cpu "$CPU" -smp 2 -m "$MEMORY"
-  "${FW[@]}" "${DRIVES[@]}" "${NET[@]}" "${AUDIO[@]}"
+  "${FW[@]}" "${DRIVES[@]}" "${NET[@]}"
   -display none -monitor "unix:$MONITOR,server=on,wait=off" -no-reboot
   -serial "file:$SERIAL" -debugcon "file:$DEBUGCON" -global isa-debugcon.iobase=0x402)
 
