@@ -130,7 +130,8 @@ fn decode_fixed_width_sum(trits: &[i8]) -> Result<i128, BenchError> {
         return Err("trit stream is not a whole number of fixed-width values".into());
     }
     let mut total = 0i128;
-    for chunk in trits.chunks_exact(TRITS_PER_VALUE) {
+    // FIX: Replaced chunks_exact with as_chunks to satisfy clippy::chunks_exact_to_as_chunks
+    for chunk in trits.as_chunks::<TRITS_PER_VALUE>().0 {
         let value: i128 = chunk
             .iter()
             .zip(POWERS_OF_THREE)
