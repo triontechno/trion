@@ -25,7 +25,7 @@
 #   --extra-disk FILE     attach an additional blank target disk (installer tests)
 #   --timeout SEC         overall limit            (default 900)
 #   --stall SEC           max seconds without new serial output before the boot is
-#                         declared hung            (default 300)
+#                         declared hung            (default 600)
 #   --memory MB           guest memory             (default 4096)
 #   --max-serial-mb MB    stop the boot when the serial log exceeds MB (default 64);
 #                         a boot stuck in an exception loop otherwise fills the disk
@@ -57,7 +57,8 @@ RE_FATAL='KERNEL PANIC|Double fault|panicked at src/(exec|initfs)\.rs|EXCEPTION 
 # Reported as warnings (bounded), never fatal on their own.
 RE_WARN='panicked at|[^[:alnum:]_](error|failed|failure)[^[:alnum:]_]'
 
-NAME="" ISO="" DISK="" EXTRA_DISK="" ATTACH="nvme" TIMEOUT=900 STALL=300 MEMORY=4096
+# FIX C: Increased STALL from 300 to 600 seconds to accommodate slow TCG serial console output
+NAME="" ISO="" DISK="" EXTRA_DISK="" ATTACH="nvme" TIMEOUT=900 STALL=600 MEMORY=4096
 OUTDIR="./qemu-out" ANALYZE="" QEMU_BIN="${QEMU_BIN:-qemu-system-x86_64}" MAX_SERIAL_MB=64
 
 die() { echo "::error::qemu-boot-test: $*" >&2; exit 12; }
@@ -203,8 +204,8 @@ fi
 # aborted at boot.
 NET=(-netdev user,id=net0 -device e1000,netdev=net0)
 
-# FIX B ONLY: No artificial audio hardware added to avoid TCG hangs. 
-# The script will now tolerate the survivable audiod weak-dependency failure.
+# No artificial audio hardware added to avoid TCG hangs.
+# The script now tolerates the survivable audiod weak-dependency failure.
 CMD=("$QEMU_BIN" -machine q35 -accel "$ACCEL" -cpu "$CPU" -smp 2 -m "$MEMORY"
   "${FW[@]}" "${DRIVES[@]}" "${NET[@]}"
   -display none -monitor "unix:$MONITOR,server=on,wait=off" -no-reboot
