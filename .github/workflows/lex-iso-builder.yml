@@ -1,0 +1,906 @@
+name: Lex Live and Installer ISO
+
+# Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
+# Installer ISO and an installed-system disk image -> UEFI boot validation.
+#
+# Package reuse is automatic. Every run starts from the rolling "lex-pkg-cache" release,
+# which holds the newest package set that was built on main and passed UEFI validation.
+# When the recipe set is unchanged the images are assembled from those packages
+# (mode=iso); when it changed, the restored packages are kept and only the packages whose
+# inputs changed are rebuilt (mode=both). After a green UEFI validation on main, the
+# publish job writes the refreshed package set back to the release, so the next run
+# starts from it. Pull request runs only read the release. If the release is missing or
+# built with another toolchain, the seed falls back to the newest compatible earlier
+# run; explicit run ids remain available for recovery and reproducibility.
+#
+# The package-signing private key is never stored in the release or in artifacts: runs
+# that rebuild packages read it from the LEX_PKG_SIGNING_KEY Actions secret (and the
+# matching public key from LEX_PKG_PUBLIC_KEY, needed only for the very first run).
+
+on:
+  pull_request:
+    branches: [main]
+    # "labeled" lets a maintainer add a reuse-run-<run id> label to seed a run with the
+    # compiled state of an earlier run (see the "Select earlier run to reuse" step).
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "build/config/**"
+      - "build/recipes/**"
+      - "build/mk/**"
+      - "build/podman/**"
+      - "build/code/**"
+      - "build/Makefile"
+      - "build/Cargo.toml"
+      - "build/Cargo.lock"
+      - "build/rust-toolchain.toml"
+      - "src/**"
+      - ".github/scripts/**"
+      - ".github/workflows/lex-iso-builder.yml"
+      - ".github/workflows/iso-qemu-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "build/config/**"
+      - "build/recipes/**"
+      - "build/mk/**"
+      - "build/podman/**"
+      - "build/code/**"
+      - "build/Makefile"
+      - "build/Cargo.toml"
+      - "build/Cargo.lock"
+      - "build/rust-toolchain.toml"
+      - "src/**"
+      - ".github/scripts/**"
+      - ".github/workflows/lex-iso-builder.yml"
+      - ".github/workflows/iso-qemu-validation.yml"
+
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto = reuse the newest compatible seed and compile only stale packages; iso = force the frozen package set; both = rebuild stale packages then assemble; compile = rebuild packages only"
+        type: choice
+        options:
+          - auto
+          - iso
+          - both
+          - compile
+        default: auto
+      publish_cache:
+        description: "Publish this run's package set to the lex-pkg-cache release after UEFI validation passes. Only honoured on main; pushes to main always publish."
+        type: boolean
+        default: false
+      reuse_run_id:
+        description: "Optional recovery/reproducibility seed. Leave empty to let the pipeline pick the newest compatible run. Any id given here must have a complete package artifact (state manifest + public verification key) built with the same toolchain and host tools."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+# Every run gets its own concurrency group, so runs for different commits
+# (or a manual run alongside a pull request run) execute at the same time
+# instead of queueing behind each other. Nothing is cancelled.
+concurrency:
+  group: lex-iso-builder-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build-isos:
+    name: Restore cached packages and build Lex images
+    outputs:
+      mode: ${{ steps.reuse.outputs.mode }}
+      publish: ${{ steps.publish-decision.outputs.publish }}
+      toolchain: ${{ steps.package-compiled.outputs.toolchain }}
+      toolchain_fp: ${{ steps.fp.outputs.toolchain }}
+      tools_fp: ${{ steps.fp.outputs.tools }}
+      recipes_fp: ${{ steps.fp.outputs.recipes }}
+    # Adding an unrelated label must not start a multi-hour build.
+    if: ${{ github.event.action != 'labeled' || startsWith(github.event.label.name, 'reuse-run-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Three independent fingerprints, so a change only invalidates what it affects:
+      #   toolchain  cross-compiler prefix and build container (recipes the prefix is cooked
+      #              from, prefix/container make rules). Ordinary recipe edits do not touch it.
+      #   tools      host-side cook/installer/redoxfs binaries built from build/code.
+      #   recipes    configs, recipes and the repo's own src/ tree. Only used to prefer the
+      #              closest package cache; per-package stamps decide what is reusable.
+      - name: Configure build environment
+        id: fp
+        shell: bash
+        env:
+          FP_TOOLCHAIN: ${{ hashFiles('build/podman/**', 'build/mk/prefix.mk', 'build/mk/config.mk', 'build/mk/podman.mk', 'build/Makefile', 'build/rust-toolchain.toml', 'build/UPSTREAM.lock', 'build/recipes/core/relibc/**', 'build/recipes/dev/llvm21/**', 'build/recipes/dev/llvm-rt21/**', 'build/recipes/dev/clang21/**', 'build/recipes/dev/lld21/**', 'build/recipes/dev/rust/**', 'build/recipes/dev/gcc13/**', 'build/recipes/dev/binutils-gdb/**', 'build/recipes/dev/libtool/**', 'build/recipes/dev/wasi-libc/**', 'build/recipes/libs/libgcc/**', 'build/recipes/libs/libgmp/**', 'build/recipes/libs/libmpfr/**', 'build/recipes/libs/libstdcxx/**', 'build/recipes/libs/libstdcxx-v3/**', 'build/recipes/libs/mpc/**') }}
+          FP_TOOLS: ${{ hashFiles('build/code/**', 'build/Cargo.toml', 'build/Cargo.lock', 'build/rust-toolchain.toml', 'build/mk/fstools.mk') }}
+          FP_RECIPES: ${{ hashFiles('build/config/**', 'build/recipes/**/recipe.toml', 'build/recipes/**/*.patch', 'src/**') }}
+        run: |
+          set -euo pipefail
+          {
+            echo "toolchain=$FP_TOOLCHAIN"
+            echo "tools=$FP_TOOLS"
+            echo "recipes=$FP_RECIPES"
+          } >> "$GITHUB_OUTPUT"
+          # Exported once here so the per-step "env:" blocks in the job log stay empty.
+          {
+            echo "CI_LOG_DIR=$RUNNER_TEMP/ci-logs"
+            echo "TOOLCHAIN_FP=$FP_TOOLCHAIN"
+            echo "TOOLS_FP=$FP_TOOLS"
+            echo "RECIPES_FP=$FP_RECIPES"
+            echo "CI=1"
+            echo "COOKBOOK_LOGS=true"
+            echo "COOKBOOK_CLEAN_BUILD=false"
+            echo "COOKBOOK_VERBOSE=false"
+            echo "COOKBOOK_COMPRESSED=true"
+            echo "COOKBOOK_GIT_TREELESS=true"
+            echo "COOKBOOK_WEB=true"
+            echo "PODMAN_OPTIONS=--rm --workdir /mnt/redox --cap-add SYS_ADMIN --device /dev/fuse --network=host --pids-limit=-1 --env SCCACHE_BUILD=1 --env SCCACHE_GHA_ENABLED=on --env SCCACHE_GHA_VERSION=1 --env SCCACHE_IDLE_TIMEOUT=0 --env SCCACHE_DIR=/tmp/sccache --env SCCACHE_CACHE_SIZE=2G --env ACTIONS_RESULTS_URL --env ACTIONS_RUNTIME_TOKEN"
+          } >> "$GITHUB_ENV"
+
+      # Priority: explicit workflow input -> PR reuse-run label -> package release ->
+      # newest fully green run. Ordinary pull requests never name a run id: the selector
+      # takes the lex-pkg-cache release when it matches this toolchain, and otherwise falls
+      # back to the newest run that finished completely green, then (with a warning) to the
+      # newest compatible run.
+      # A recipe or host-tools change downgrades the run to mode=both, so only stale
+      # packages rebuild.
+      - name: Select earlier run to reuse
+        id: reuse
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
+          INPUT_MODE: ${{ github.event.inputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-select-seed.sh
+
+      - name: Install host build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          CI_RETRIES=3 ci_run "apt package indexes" sudo apt-get update -qq
+          CI_RETRIES=3 ci_run "host build dependencies" sudo apt-get install -y -qq podman fuse3 libfuse3-dev pkg-config zstd nasm
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Configure sccache cache tokens
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Run CI helper and cookbook regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "CI helper regression tests" bash .github/scripts/tests/run-tests.sh
+          ci_run "cookbook unit tests" cargo test --manifest-path build/Cargo.toml --lib --locked
+
+      # sccache's GitHub Actions backend uploads each object as soon as rustc or the C
+      # compiler produces it, so a failed build keeps every completed compilation. The
+      # three caches below persist the remaining state:
+      #   toolchain  prefix + build container. Exact key only, saved only once complete.
+      #   tools      host tools and cargo registries. Exact key only.
+      #   packages   compiled recipe outputs, the published repo and the package-signing
+      #              key. The key lives here, never with the toolchain, because packages
+      #              are only valid together with the key that signed them.
+      # No restore step falls back across toolchains, tools or recipe configurations.
+      - name: Restore toolchain cache
+        id: cache-toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/prefix
+            build/build/podman
+          key: lex-toolchain-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}
+
+      # The package archive and toolchain prefix must come from the same known-good run.
+      # Prefer the exact Actions cache; download that run's preserved prefix only on a miss.
+      - name: Download matching toolchain prefix
+        if: ${{ steps.reuse.outputs.run_id != '' && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          run-id: ${{ steps.reuse.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: reuse-toolchain
+
+      # The release carries the prefix too, so a runner with no Actions cache hit does not
+      # rebuild the cross compiler. A missing or mismatching asset is not fatal here: the
+      # build simply produces the prefix itself, as it does with no seed at all.
+      - name: Download toolchain prefix from the package release
+        id: release-toolchain
+        if: ${{ steps.reuse.outputs.release == 'true' && steps.cache-toolchain.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-release-cache.sh fetch toolchain reuse-toolchain
+
+      - name: Restore matching toolchain prefix
+        if: ${{ steps.cache-toolchain.outputs.cache-hit != 'true' && (steps.reuse.outputs.run_id != '' || steps.release-toolchain.outcome == 'success') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=reuse-toolchain/lex-toolchain-prefix.tar.zst
+          test -s "$archive" || { echo "::error::The selected run has no toolchain prefix archive"; exit 1; }
+          rm -rf build/prefix
+          tar -I zstdmt -xpf "$archive" -C .
+          test -d build/prefix/x86_64-unknown-redox/sysroot || { echo "::error::Restored toolchain prefix is incomplete"; exit 1; }
+          rm -rf reuse-toolchain
+
+      - name: Restore host tools cache
+        id: cache-tools
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/build/fstools
+            build/build/fstools-target
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
+
+      # Restore package cache
+      # The path list must stay byte-identical to the one in "Save package cache": the cache
+      # version is a hash of the paths, so a path that appears in only one of the two steps
+      # makes every saved cache unreachable (that is why package caches never restored).
+      # The compiled-state manifest is not cached; a compile run regenerates it before it
+      # is verified, and the cache key itself already pins the toolchain and tools.
+      - name: Restore package cache
+        id: cache-pkgs
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/repo
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/recipes/**/target/*/stage*.pkgar
+            build/recipes/**/target/*/stage*.toml
+            build/recipes/**/target/*/stage*.files
+            build/recipes/**/target/*/auto_deps.toml
+            build/recipes/**/target/*/ci-inputs.sha256
+          key: lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-${{ steps.fp.outputs.recipes }}-${{ github.sha }}
+          restore-keys: |
+            lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-${{ steps.fp.outputs.recipes }}-
+            lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
+
+      - name: Restore compiled packages from an earlier run
+        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-compiled-packages
+          run-id: ${{ steps.reuse.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: reuse-packages
+
+      - name: Restore existing compiled packages
+        id: restore-packages
+        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
+          rm -rf reuse-packages
+
+      # The package release is the primary seed: it replaces whatever the Actions cache
+      # restored above, so every run starts from the same validated package set.
+      - name: Restore compiled packages from the package release
+        id: restore-release
+        if: ${{ steps.reuse.outputs.release == 'true' && steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-release-cache.sh fetch packages reuse-packages
+          .github/scripts/ci-pkg-cache.sh restore-packages reuse-packages/lex-compiled-packages.tar.zst
+          rm -rf reuse-packages
+
+      # Restoring a package set removes any private key, and the release never holds one, so
+      # a run that rebuilds packages installs it from the Actions secret. Secrets are not
+      # available to pull requests from forks; those runs can only assemble frozen packages.
+      - name: Install package signing key
+        if: ${{ steps.reuse.outputs.mode == 'both' }}
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.LEX_PKG_SIGNING_KEY }}
+          SIGNING_PUB: ${{ secrets.LEX_PKG_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          if [[ -n "$SIGNING_KEY" ]]; then
+            install -d -m 700 build/build
+            (umask 077; printf '%s\n' "$SIGNING_KEY" > build/build/id_ed25519.toml)
+            # cook regenerates BOTH keys when either file is missing, so a first run with no
+            # restored public key needs it supplied alongside the private key.
+            if [[ -n "$SIGNING_PUB" ]]; then
+              printf '%s\n' "$SIGNING_PUB" > build/build/id_ed25519.pub.toml
+            fi
+            ci_note "package signing key installed from the LEX_PKG_SIGNING_KEY secret"
+          fi
+
+      - name: Check the package cache can sign new packages
+        if: ${{ steps.reuse.outputs.mode == 'both' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          if [[ ! -f build/build/id_ed25519.toml ]]; then
+            ci_fail "mode=both must sign rebuilt packages, but no signing key is available"
+            ci_fail "Add the package-signing private key (id_ed25519.toml) as the LEX_PKG_SIGNING_KEY Actions secret; pull requests from forks cannot read it, so they can only run mode=iso"
+            exit 1
+          fi
+
+      # Make would otherwise see the checked-out filesystem config as newer than the
+      # archived repo.tag and invoke `cook` as a dependency of `make live`. Touch both
+      # verified tags after restore so ISO/disk targets consume the frozen repo as-is.
+      # repo.tag is an empty marker file created by `touch` in mk/repo.mk, so it is
+      # checked for existence, not for size.
+      - name: Freeze restored package set
+        if: ${{ steps.reuse.outputs.mode == 'iso' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          for config in desktop installer; do
+            tag="build/build/x86_64/$config/repo.tag"
+            test -f "$tag" || { ci_fail "Missing restored $config repository tag ($tag)"; exit 1; }
+            touch "$tag"
+          done
+          test -f build/repo/x86_64-unknown-redox/repo.toml ||
+            { ci_fail "Restored package repository has no repo.toml"; exit 1; }
+          packages="$(find build/repo -type f -name '*.pkgar' | wc -l | tr -d ' ')"
+          ((packages > 0)) || { ci_fail "Restored package repository is empty"; exit 1; }
+          ci_note "frozen package set: $packages compiled packages; recipe compilation is disabled"
+
+      # Incremental build: the restored package set is the starting point, `validate` drops
+      # only the packages whose inputs changed, and cook rebuilds exactly those. Everything
+      # else is reused as restored. mode=iso skips this step entirely.
+      - name: Build packages that changed since the restored cache
+        id: compile
+        if: ${{ steps.reuse.outputs.mode != 'iso' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          for config in desktop installer; do
+            args=(-C build ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS")
+            CI_RETRIES=3 ci_run "fetch sources ($config)" make "${args[@]}" fetch
+            # Sources are fetched now: keep only packages whose inputs are unchanged.
+            .github/scripts/ci-pkg-cache.sh validate
+
+            # Ask the cookbook for its exact recipe plan. The build emits one completion
+            # line per recipe, so ci_run can report completed/total without guessing.
+            plan_log="$CI_LOG_DIR/recipe-plan-$config.log"
+            if ! make "${args[@]}" repo-tree >"$plan_log" 2>&1; then
+              ci_fail "could not calculate the $config recipe plan"
+              _ci_clean <"$plan_log" | tail -n 20
+              exit 1
+            fi
+            recipe_total="$(awk '/Build summary:/ { for (i = 1; i <= NF; i++) if ($i == "of") { print $(i + 1); exit } }' "$plan_log")"
+            if [[ ! "$recipe_total" =~ ^[0-9]+$ ]]; then
+              ci_warn "cookbook did not report a recipe total for $config; heartbeat will show completed count only"
+              recipe_total=0
+            else
+              ci_note "$config recipe plan: $recipe_total recipes"
+            fi
+
+            if ! CI_PROGRESS_TOTAL="$recipe_total" ci_run "compile recipes ($config)" make "${args[@]}" repo; then
+              ci_warn "OOM check ($config)"
+              sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
+              exit 1
+            fi
+          done
+          ci_note "package set is current: stale packages rebuilt, the rest reused from the restored cache"
+
+      # Stamp every package completed in this run, including when a later recipe failed, so
+      # finished work survives in the cache. Packages cook did not finish have no stamp.
+      - name: Stamp completed packages
+        id: stamp
+        if: ${{ always() && steps.compile.outcome != 'skipped' }}
+        shell: bash
+        run: .github/scripts/ci-pkg-cache.sh stamp
+
+      - name: Record compiled state
+        if: ${{ always() && steps.compile.outcome != 'skipped' }}
+        shell: bash
+        env:
+          COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+        run: |
+          state=incomplete
+          [[ "$COMPILE_OUTCOME" == success ]] && state=complete
+          .github/scripts/ci-pkg-cache.sh manifest "$state"
+
+      - name: Check toolchain prefix is complete
+        id: prefix-state
+        if: ${{ always() }}
+        shell: bash
+        run: .github/scripts/ci-pkg-cache.sh prefix-complete >/dev/null
+
+      # Zip-based artifacts drop permissions and symlinks, so compiled state is packed as
+      # tar.zst. Publish the public verification key and state manifest with the packages;
+      # keep the private signing key only in the restricted Actions cache, never in artifacts.
+      # A run that only assembled images from a frozen package set republishes that set, so
+      # the newest run is always a usable seed and reuse never falls back to an older compile.
+      - name: Package compiled packages and toolchain
+        id: package-compiled
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.reuse.outputs.mode == 'iso') }}
+        shell: bash
+        env:
+          MODE: ${{ steps.reuse.outputs.mode }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          if [[ "$MODE" == iso ]]; then
+            REQUIRE_SIGNING_PRIVATE_KEY=0 .github/scripts/ci-pkg-cache.sh check-state
+          fi
+          mkdir -p compiled-out
+          LIST="$(mktemp)"
+          {
+            printf '%s\0' build/repo build/ci-state.txt build/build/id_ed25519.pub.toml
+            find build/build/x86_64 -type f -name repo.tag -print0
+            find build/recipes \( -path '*/source' -o -path '*/source.tmp' \) -prune -o -type f \
+              \( -name 'stage*.pkgar' -o -name 'stage*.toml' -o -name 'stage*.files' -o -name 'auto_deps.toml' -o -name 'ci-inputs.sha256' \) \
+              -path '*/target/*' -print0
+          } > "$LIST"
+          ci_run "pack compiled packages" tar -I 'zstdmt -3' --null -T "$LIST" -cf compiled-out/lex-compiled-packages.tar.zst
+          rm -f "$LIST"
+          .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-compiled-packages.tar.zst
+          toolchain=0
+          # A compile run owns the prefix it just built. An assembled run reuses the
+          # seed's published prefix, so repacking 1GB there would buy nothing.
+          if [[ "$MODE" != iso && -d build/prefix ]]; then
+            ci_run "pack toolchain prefix" tar -I 'zstdmt -3' -cf compiled-out/lex-toolchain-prefix.tar.zst build/prefix
+            .github/scripts/ci-pkg-cache.sh verify-archive compiled-out/lex-toolchain-prefix.tar.zst
+            toolchain=1
+          fi
+          echo "toolchain=$toolchain" >>"$GITHUB_OUTPUT"
+
+      - name: Preserve compiled packages
+        if: ${{ steps.package-compiled.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-compiled-packages
+          path: compiled-out/lex-compiled-packages.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Preserve toolchain prefix
+        if: ${{ steps.package-compiled.outputs.toolchain == '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          path: compiled-out/lex-toolchain-prefix.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      # Publish only a package set that is about to pass UEFI validation on main: pushes to
+      # main always, manual runs on main when asked. Pull requests never write the release.
+      # A run that reused the release unchanged has nothing new to publish.
+      - name: Decide whether to publish the package cache
+        id: publish-decision
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PACKAGED: ${{ steps.package-compiled.outcome }}
+          MODE: ${{ steps.reuse.outputs.mode }}
+          FROM_RELEASE: ${{ steps.reuse.outputs.release }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          WANT: ${{ github.event.inputs.publish_cache }}
+        run: |
+          publish=false
+          if [[ "$PACKAGED" == success && "$REF" == refs/heads/main && "$MODE" != compile ]]; then
+            if [[ "$EVENT" == push || ( "$EVENT" == workflow_dispatch && "$WANT" == true ) ]]; then
+              if [[ "$MODE" == both || "$FROM_RELEASE" != true ]]; then publish=true; fi
+            fi
+          fi
+          echo "publish=$publish" >>"$GITHUB_OUTPUT"
+
+      - name: Remove packaged archives
+        if: always()
+        shell: bash
+        run: rm -rf compiled-out
+
+      # Save a restored seed into the Actions cache when this runner did not already have it.
+      # This makes subsequent runs local cache restores instead of repeated artifact downloads.
+      # The path list must stay byte-identical to "Restore package cache" (see the note there).
+      - name: Save package cache
+        if: ${{ always() && steps.reuse.outputs.mode != 'iso' && steps.compile.outcome != 'skipped' && (steps.stamp.outputs.changed != '0' || steps.cache-pkgs.outputs.cache-matched-key == '') }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/repo
+            build/build/id_ed25519.toml
+            build/build/id_ed25519.pub.toml
+            build/recipes/**/target/*/stage*.pkgar
+            build/recipes/**/target/*/stage*.toml
+            build/recipes/**/target/*/stage*.files
+            build/recipes/**/target/*/auto_deps.toml
+            build/recipes/**/target/*/ci-inputs.sha256
+          key: lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-${{ steps.fp.outputs.recipes }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Toolchain: immutable exact key, so never save a half-built prefix.
+      - name: Save toolchain cache
+        if: ${{ always() && steps.cache-toolchain.outputs.cache-hit != 'true' && steps.prefix-state.outputs.complete == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/prefix
+            build/build/podman
+          key: lex-toolchain-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}
+
+      - name: Save host tools cache
+        if: ${{ always() && steps.cache-tools.outputs.cache-hit != 'true' && steps.compile.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/build/fstools
+            build/build/fstools-target
+            build/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
+
+      - name: Verify compiled state
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        env:
+          REQUIRE_SIGNING_PRIVATE_KEY: ${{ steps.reuse.outputs.mode == 'both' && '1' || '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-pkg-cache.sh check-state
+
+      - name: Verify all compiled package signatures
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "package signature verification" cargo run --quiet --release --manifest-path build/Cargo.toml --bin repo_verify -- build/repo build/build/id_ed25519.pub.toml
+
+      - name: Build Lex Live ISO
+        id: build-live
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "Lex Live ISO" make -C build ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" live
+          test -s build/build/x86_64/desktop/redox-live.iso || { ci_fail "Live ISO was not produced"; exit 1; }
+          mkdir -p dist
+          cp build/build/x86_64/desktop/redox-live.iso dist/Lex-Live-x86_64.iso
+
+      - name: Preserve Lex Live ISO
+        if: ${{ steps.build-live.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-live-x86_64-iso
+          path: dist/Lex-Live-x86_64.iso
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Lex Installer ISO
+        id: build-installer
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "Lex Installer ISO" make -C build ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" live
+          test -s build/build/x86_64/installer/redox-live.iso || { ci_fail "Installer ISO was not produced"; exit 1; }
+          mkdir -p dist
+          cp build/build/x86_64/installer/redox-live.iso dist/Lex-Installer-x86_64.iso
+
+      - name: Preserve Lex Installer ISO
+        if: ${{ steps.build-installer.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-installer-x86_64-iso
+          path: dist/Lex-Installer-x86_64.iso
+          if-no-files-found: error
+          retention-days: 30
+
+      # Installed-system image: the installer profile written to a disk by the same installer
+      # engine the product uses. It is booted from disk (no ISO) by the validation workflow.
+      # This exercises the installed layout, not the graphical installer's own UI flow.
+      - name: Build installed-system disk image
+        id: build-disk
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          ci_run "Installed-system disk image" make -C build ARCH=x86_64 CONFIG_NAME=installer PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" build/x86_64/installer/harddrive.img
+          test -s build/build/x86_64/installer/harddrive.img || { ci_fail "Installed-system disk image was not produced"; exit 1; }
+          mkdir -p dist
+          cp build/build/x86_64/installer/harddrive.img dist/Lex-Installed-x86_64.img
+
+      - name: Preserve installed-system disk image
+        if: ${{ steps.build-disk.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-installed-disk-x86_64-img
+          path: dist/Lex-Installed-x86_64.img
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create checksums and build information
+        if: ${{ !cancelled() && steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum Lex-Live-x86_64.iso Lex-Installer-x86_64.iso Lex-Installed-x86_64.img > SHA256SUMS)
+          {
+            echo "Product: Lex OS"
+            echo "Architecture: x86_64"
+            echo "Commit: $GITHUB_SHA"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Built (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Toolchain fingerprint: $TOOLCHAIN_FP"
+            echo "Host tools fingerprint: $TOOLS_FP"
+            echo "Recipes fingerprint: $RECIPES_FP"
+            echo "Package-signing key SHA256: $(sha256sum build/build/id_ed25519.pub.toml | cut -d' ' -f1)"
+            echo "Live profile: desktop"
+            echo "Installer profile: installer (desktop-minimal + installer-gui)"
+            echo "Lex-Live / Lex-Installer: UEFI-bootable live ISOs."
+            echo "Lex-Installed: installer profile written to a disk image by the installer engine."
+            echo "Validation results are reported by the UEFI validation jobs of the same run."
+          } > dist/BUILD-INFO.txt
+
+      - name: Preserve checksums and build information
+        if: ${{ !cancelled() && steps.build-live.outcome == 'success' && steps.build-installer.outcome == 'success' && steps.build-disk.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-iso-metadata
+          path: |
+            dist/SHA256SUMS
+            dist/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      # One readable summary of what this run reused, built and produced.
+      - name: Summarize pipeline
+        if: ${{ always() }}
+        shell: bash
+        env:
+          MODE: ${{ steps.reuse.outputs.mode }}
+          SEED_RUN: ${{ steps.reuse.outputs.run_id }}
+          SEED_SOURCE: ${{ steps.reuse.outputs.source }}
+          SEED_REASON: ${{ steps.reuse.outputs.reason }}
+          COMPILE_RESULT: ${{ steps.compile.outcome }}
+          LIVE_RESULT: ${{ steps.build-live.outcome }}
+          INSTALLER_RESULT: ${{ steps.build-installer.outcome }}
+          DISK_RESULT: ${{ steps.build-disk.outcome }}
+        run: |
+          set -uo pipefail
+          [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || exit 0
+          packages="$(find build/repo -type f -name '*.pkgar' 2>/dev/null | wc -l | tr -d ' ')"
+          reused="frozen package set"
+          [[ "${MODE:-}" == both ]] && reused="restored packages plus incremental build of changed packages"
+          {
+            echo "### Lex ISO pipeline"
+            echo
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Build mode | ${MODE:-unknown} (${reused}) |"
+            echo "| Package seed | ${SEED_RUN:-none} (${SEED_SOURCE:-n/a}) |"
+            echo "| Seed decision | ${SEED_REASON:-n/a} |"
+            echo "| Compiled packages | ${packages:-0} |"
+            echo "| Incremental package build | ${COMPILE_RESULT:-skipped} |"
+            echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
+            echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
+            echo "| Installed disk image | ${DISK_RESULT:-skipped} |"
+            echo
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [[ -f dist/SHA256SUMS ]]; then
+            echo '```' >>"$GITHUB_STEP_SUMMARY"
+            cat dist/SHA256SUMS >>"$GITHUB_STEP_SUMMARY"
+            echo '```' >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Verbose output was captured to files instead of the job log; keep it for debugging.
+      - name: Preserve captured build logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-build-logs
+          path: ${{ runner.temp }}/ci-logs
+          if-no-files-found: ignore
+          compression-level: 6
+          retention-days: 7
+
+  validate:
+    name: UEFI validation
+    needs: build-isos
+    if: ${{ needs.build-isos.outputs.mode != 'compile' }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/iso-qemu-validation.yml
+
+  # Writes the validated package set back to the rolling release. Runs only after the
+  # images built and every UEFI boot passed, serialised so concurrent main runs cannot
+  # interleave their uploads. The only job with write access to repository contents.
+  publish-package-cache:
+    name: Publish package cache release
+    needs: [build-isos, validate]
+    if: ${{ needs.build-isos.result == 'success' && needs.validate.result == 'success' && needs.build-isos.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: lex-pkg-cache-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download compiled packages from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-compiled-packages
+          path: publish-in/packages
+
+      - name: Download toolchain prefix from this run
+        if: ${{ needs.build-isos.outputs.toolchain == '1' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-toolchain-prefix
+          path: publish-in/toolchain
+
+      - name: Publish to the lex-pkg-cache release
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TOOLCHAIN_FP: ${{ needs.build-isos.outputs.toolchain_fp }}
+          TOOLS_FP: ${{ needs.build-isos.outputs.tools_fp }}
+          RECIPES_FP: ${{ needs.build-isos.outputs.recipes_fp }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          .github/scripts/ci-pkg-cache.sh verify-archive publish-in/packages/lex-compiled-packages.tar.zst
+          args=(publish-in/packages/lex-compiled-packages.tar.zst)
+          if [[ -f publish-in/toolchain/lex-toolchain-prefix.tar.zst ]]; then
+            args+=(publish-in/toolchain/lex-toolchain-prefix.tar.zst)
+          fi
+          .github/scripts/ci-release-cache.sh publish "${args[@]}"
+
+  # The one status to look at (and to require): fails when the build failed, validation
+  # failed, or validation was skipped even though images were supposed to be built.
+  result:
+    name: ISO pipeline result
+    needs: [build-isos, validate, publish-package-cache]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate pipeline result
+        shell: bash
+        env:
+          BUILD_RESULT: ${{ needs.build-isos.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          PUBLISH_RESULT: ${{ needs.publish-package-cache.result }}
+          MODE: ${{ needs.build-isos.outputs.mode }}
+          EVENT_ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          echo "build=$BUILD_RESULT validate=$VALIDATE_RESULT mode=${MODE:-both}"
+          if [[ "$BUILD_RESULT" == skipped && "$EVENT_ACTION" == labeled ]]; then
+            echo "::notice::Label is not a reuse-run-<id> label; nothing to build"; exit 0
+          fi
+          if [[ "$BUILD_RESULT" != success ]]; then
+            echo "::error::Build did not succeed ($BUILD_RESULT)"; exit 1
+          fi
+          if [[ "${MODE:-both}" == compile ]]; then
+            echo "::notice::compile-only run: packages built, no images or boot tests requested"; exit 0
+          fi
+          if [[ "$VALIDATE_RESULT" != success ]]; then
+            echo "::error::UEFI validation did not succeed ($VALIDATE_RESULT)"; exit 1
+          fi
+          if [[ "$PUBLISH_RESULT" == failure ]]; then
+            echo "::error::Images are valid, but publishing the package cache release failed"; exit 1
+          fi
+          echo "::notice::Images built and every UEFI boot validation passed"
+
+  report:
+    name: Link artifacts on the pull request
+    needs: [build-isos, validate, result]
+    if: ${{ always() && github.event_name == 'pull_request' && needs.build-isos.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Comment artifact links on the pull request
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          BUILD_RESULT: ${{ needs.build-isos.result }}
+          BOOT_RESULT: ${{ needs.validate.result }}
+          PIPELINE_RESULT: ${{ needs.result.result }}
+        with:
+          script: |
+            const marker = '<!-- lex-iso-artifacts -->';
+            const { owner, repo } = context.repo;
+            const runId = context.runId;
+            const runUrl = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + runId;
+            const pr = context.payload.pull_request;
+            const listed = await github.rest.actions.listWorkflowRunArtifacts({
+              owner, repo, run_id: runId, per_page: 100,
+            });
+            const artifacts = listed.data.artifacts.filter((a) => !a.name.includes('diagnostics') && !a.name.includes('logs'));
+            const mb = (bytes) => Math.round(bytes / 1048576) + ' MB';
+            const rows = artifacts.map((a) =>
+              '| [' + a.name + '](' + runUrl + '/artifacts/' + a.id + ') | ' + mb(a.size_in_bytes) +
+              ' | ' + (a.expires_at || '').slice(0, 10) + ' |'
+            );
+
+            const issue_number = pr.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+
+            if (rows.length === 0 && existing) {
+              core.notice('No artifacts from this run; keeping the links from the previous comment.');
+              return;
+            }
+
+            const lines = [
+              marker,
+              '### Lex ISO build for ' + pr.head.sha.slice(0, 7),
+              '',
+              'Build and compile: **' + process.env.BUILD_RESULT + '**. UEFI validation: **' + process.env.BOOT_RESULT + '**. Pipeline result: **' + process.env.PIPELINE_RESULT + '**.',
+              '',
+            ];
+            if (rows.length > 0) {
+              lines.push(
+                '| Artifact | Size | Expires |',
+                '| --- | --- | --- |',
+                ...rows,
+                '',
+                'To assemble ISOs from this run’s compiled packages without recompiling, run the **Lex Live and Installer ISO** workflow manually with `mode=iso` and `reuse_run_id=' + runId + '`. That artifact includes its state manifest and public verification key; the private signing key is kept out of the artifact.',
+                ''
+              );
+            } else {
+              lines.push('This run produced no downloadable artifacts.', '');
+            }
+            lines.push('[Open the run](' + runUrl + ')');
+            const body = lines.join('\n');
+
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }

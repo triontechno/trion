@@ -1,0 +1,20 @@
+[package]
+name = "trion-capd"
+description = "LEX adaptive platform capability service"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+daemon = { path = "../daemon" }
+common = { path = "../drivers/common" }
+libredox.workspace = true
+log.workspace = true
+redox-scheme.workspace = true
+redox_syscall.workspace = true
+scheme-utils = { path = "../scheme-utils" }
+trion-platform = { path = "../../../ternary/platform" }
+trion-telemetry = { path = "../trion-telemetry" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

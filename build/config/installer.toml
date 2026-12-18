@@ -1,0 +1,10 @@
+# Minimal bootable environment dedicated to installing Lex.
+# The graphical installer is available in the live application launcher.
+
+include = ["desktop-minimal.toml"]
+
+[general]
+filesystem_size = 384
+
+[packages]
+installer-gui = {}

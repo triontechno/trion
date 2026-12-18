@@ -1,0 +1,3 @@
+Redox OS starting...
+bootstrap: starting initfs scheme
+init: service pcid exhausted its startup attempts; dependent units may continue

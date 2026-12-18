@@ -1,0 +1,6 @@
+BdsDxe: failed to load Boot0001 "UEFI QEMU NVMe Ctrl LEXTARGET 1" from PciRoot(0x0)/Pci(0x4,0x0): Not Found
+BdsDxe: loading Boot0002 "UEFI QEMU NVMe Ctrl LEXBOOT 1"
+BdsDxe: starting Boot0002 "UEFI QEMU NVMe Ctrl LEXBOOT 1"
+Redox OS starting...
+bootstrap: starting initfs scheme
+redox login: 

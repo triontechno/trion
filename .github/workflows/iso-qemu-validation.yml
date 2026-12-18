@@ -1,0 +1,161 @@
+name: Lex ISO UEFI Validation
+
+# Boot validation for the images built by lex-iso-builder.yml. This workflow never builds
+# anything and has no push/pull_request triggers, so it cannot duplicate a build:
+#   - workflow_call: invoked by lex-iso-builder.yml for the images of that same run.
+#   - workflow_dispatch: re-validate the images of an earlier run (give its run ID).
+#
+# Every image is booted headless under QEMU with OVMF (UEFI) and must pass all boot stages
+# (firmware -> kernel -> userspace -> operational login prompt); see
+# .github/scripts/qemu-boot-test.sh for exactly what is checked and how failures are told apart.
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: "Run that produced the images. Empty = the calling run."
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID of the Lex ISO run whose image artifacts should be validated"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  boot:
+    name: UEFI boot (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Live ISO
+            slug: live
+            artifact: lex-live-x86_64-iso
+            file: Lex-Live-x86_64.iso
+            target_disk: false
+          - name: Installer ISO
+            slug: installer
+            artifact: lex-installer-x86_64-iso
+            file: Lex-Installer-x86_64.iso
+            target_disk: false
+          # Same Installer ISO with a blank, empty target disk attached, as when installing.
+          - name: Installer ISO with blank target disk
+            slug: installer-target-disk
+            artifact: lex-installer-x86_64-iso
+            file: Lex-Installer-x86_64.iso
+            target_disk: true
+    steps:
+      - name: Check out CI scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+          path: artifacts
+
+      - name: Install QEMU and UEFI firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          CI_RETRIES=3 ci_run "apt package indexes" sudo apt-get update -qq
+          CI_RETRIES=3 ci_run "QEMU and OVMF" sudo apt-get install -y -qq qemu-system-x86 ovmf
+          # Hardware acceleration when the runner offers it; the harness falls back to TCG.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules 2>/dev/null || true
+          sudo udevadm trigger --name-match=kvm 2>/dev/null || true
+
+      - name: Create blank target disk
+        if: ${{ matrix.target_disk }}
+        shell: bash
+        run: truncate -s 8G target-disk.img
+
+      - name: Boot image under UEFI QEMU
+        shell: bash
+        env:
+          IMAGE: artifacts/${{ matrix.file }}
+          SLUG: ${{ matrix.slug }}
+          NAME: ${{ matrix.name }}
+          TARGET_DISK: ${{ matrix.target_disk }}
+        run: |
+          set -euo pipefail
+          args=(--name "$NAME" --iso "$IMAGE" --outdir "qemu-$SLUG" --timeout 900 --stall 300)
+          if [[ "$TARGET_DISK" == true ]]; then args+=(--extra-disk target-disk.img); fi
+          .github/scripts/qemu-boot-test.sh "${args[@]}"
+
+      - name: Preserve boot logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-qemu-${{ matrix.slug }}-diagnostics
+          path: |
+            qemu-${{ matrix.slug }}/serial.log
+            qemu-${{ matrix.slug }}/debugcon.log
+            qemu-${{ matrix.slug }}/qemu-stderr.log
+            qemu-${{ matrix.slug }}/result.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  installed-boot:
+    name: UEFI boot (installed system disk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out CI scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Download installed-system disk image
+        uses: actions/download-artifact@v4
+        with:
+          name: lex-installed-disk-x86_64-img
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+          path: artifacts
+
+      - name: Install QEMU and UEFI firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          CI_RETRIES=3 ci_run "apt package indexes" sudo apt-get update -qq
+          CI_RETRIES=3 ci_run "QEMU and OVMF" sudo apt-get install -y -qq qemu-system-x86 ovmf
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules 2>/dev/null || true
+          sudo udevadm trigger --name-match=kvm 2>/dev/null || true
+
+      - name: Boot installed system from disk under UEFI QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          .github/scripts/qemu-boot-test.sh --name "Installed system disk" --disk artifacts/Lex-Installed-x86_64.img --outdir qemu-installed --timeout 900 --stall 300
+
+      - name: Preserve boot logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-qemu-installed-diagnostics
+          path: |
+            qemu-installed/serial.log
+            qemu-installed/debugcon.log
+            qemu-installed/qemu-stderr.log
+            qemu-installed/result.json
+          if-no-files-found: ignore
+          retention-days: 14

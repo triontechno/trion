@@ -1,0 +1,9 @@
+BdsDxe: loading Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x3,0x0)
+BdsDxe: starting Boot0001 "UEFI Non-Block Boot Device"
+Lex OS starting...
+Kernel: 0:1c00000
+Memory: 4096 MB
+[INFO bootstrap::initfs] bootstrap: starting initfs scheme
+bootstrap: namespace scheme start!
+Skipping unused device
+[1mredox login:[0m 

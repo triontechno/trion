@@ -1,0 +1,10 @@
+BdsDxe: starting Boot0001 "Lex Live"
+Redox OS starting...
+Now on kmain stack
+PC-AT 8259 present
+panicked at src/exec.rs:329:18: failed to open proc scheme socket
+Invalid opcode fault
+RFLAG: 0000000000000206
+RIP:   00000000000251fa
+kernel::arch::x86_shared::interrupt::exception::invalid_opcode
+EXCEPTION RAISED, CPU #0, PID 0, NAME initfs, CONTEXT 4
