@@ -279,7 +279,7 @@ jobs:
             lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
-        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' && steps.reuse.outputs.run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-compiled-packages
@@ -289,7 +289,7 @@ jobs:
 
       - name: Restore existing compiled packages
         id: restore-packages
-        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' && steps.reuse.outputs.run_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -565,6 +565,7 @@ jobs:
           key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
       - name: Verify compiled state
+        id: verify-state
         if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         env:
           REQUIRE_SIGNING_PRIVATE_KEY: ${{ steps.reuse.outputs.mode == 'both' && '1' || '0' }}
@@ -575,6 +576,7 @@ jobs:
           .github/scripts/ci-pkg-cache.sh check-state
 
       - name: Verify all compiled package signatures
+        id: verify-signatures
         if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
@@ -584,7 +586,7 @@ jobs:
 
       - name: Build Lex Live ISO
         id: build-live
-        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' && steps.verify-state.outcome == 'success' && steps.verify-signatures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -605,7 +607,7 @@ jobs:
 
       - name: Build Lex Installer ISO
         id: build-installer
-        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' && steps.verify-state.outcome == 'success' && steps.verify-signatures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -629,7 +631,7 @@ jobs:
       # This exercises the installed layout, not the graphical installer's own UI flow.
       - name: Build installed-system disk image
         id: build-disk
-        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' && steps.verify-state.outcome == 'success' && steps.verify-signatures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -693,6 +695,8 @@ jobs:
           SEED_SOURCE: ${{ steps.reuse.outputs.source }}
           SEED_REASON: ${{ steps.reuse.outputs.reason }}
           COMPILE_RESULT: ${{ steps.compile.outcome }}
+          STATE_VERIFY_RESULT: ${{ steps.verify-state.outcome }}
+          SIGNATURE_VERIFY_RESULT: ${{ steps.verify-signatures.outcome }}
           LIVE_RESULT: ${{ steps.build-live.outcome }}
           INSTALLER_RESULT: ${{ steps.build-installer.outcome }}
           DISK_RESULT: ${{ steps.build-disk.outcome }}
@@ -712,6 +716,8 @@ jobs:
             echo "| Seed decision | ${SEED_REASON:-n/a} |"
             echo "| Compiled packages | ${packages:-0} |"
             echo "| Incremental package build | ${COMPILE_RESULT:-skipped} |"
+            echo "| Package state verification | ${STATE_VERIFY_RESULT:-skipped} |"
+            echo "| Package signature verification | ${SIGNATURE_VERIFY_RESULT:-skipped} |"
             echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
             echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
             echo "| Installed disk image | ${DISK_RESULT:-skipped} |"

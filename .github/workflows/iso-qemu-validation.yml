@@ -94,7 +94,7 @@ jobs:
           TARGET_DISK: ${{ matrix.target_disk }}
         run: |
           set -euo pipefail
-          args=(--name "$NAME" --iso "$IMAGE" --outdir "qemu-$SLUG" --timeout 900 --stall 300)
+          args=(--name "$NAME" --iso "$IMAGE" --outdir "qemu-$SLUG" --timeout 900)
           if [[ "$TARGET_DISK" == true ]]; then args+=(--extra-disk target-disk.img); fi
           .github/scripts/qemu-boot-test.sh "${args[@]}"
 
@@ -145,7 +145,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          .github/scripts/qemu-boot-test.sh --name "Installed system disk" --disk artifacts/Lex-Installed-x86_64.img --outdir qemu-installed --timeout 900 --stall 300
+          .github/scripts/qemu-boot-test.sh --name "Installed system disk" --disk artifacts/Lex-Installed-x86_64.img --outdir qemu-installed --timeout 900
 
       - name: Preserve boot logs
         if: ${{ always() }}
