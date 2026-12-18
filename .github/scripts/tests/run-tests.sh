@@ -206,7 +206,10 @@ printf 'stale-stage' >"$RESTORE_DEST/build/recipes/cat/pkg/target/x86_64-unknown
 GITHUB_WORKSPACE="$RESTORE_DEST" TOOLCHAIN_FP=tc1 TOOLS_FP=tl1 \
   "$PKG" restore-packages "$WORK/compiled.tar.zst" >"$WORK/restore.txt" 2>&1
 restore_rc=$?
-if ((restore_rc == 0)); then ok "restore command returns success"; else
+if ((restore_rc == 0)); then
+  ok "restore command returns success"
+  ok "package archive restores independently of a separate toolchain-prefix archive"
+else
   bad "restore command failed (exit $restore_rc)"
   sed 's/^/       | /' "$WORK/restore.txt" | tail -n 60
 fi
@@ -259,8 +262,8 @@ SEEDS="$WORK/seeds"; mkdir -p "$SEEDS/200" "$SEEDS/100" "$SEEDS/300"
 cat >"$SEEDS/runs.json" <<'EOF'
 {"workflow_runs":[{"id":200},{"id":100},{"id":300}]}
 EOF
-printf '{"artifacts":[{"name":"lex-compiled-packages","id":11},{"name":"lex-iso-metadata","id":12}]}' >"$SEEDS/200/artifacts.json"
-printf '{"artifacts":[{"name":"lex-compiled-packages","id":21},{"name":"lex-iso-metadata","id":22}]}' >"$SEEDS/100/artifacts.json"
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":11},{"name":"lex-iso-metadata","id":12},{"name":"lex-toolchain-prefix","id":13}]}' >"$SEEDS/200/artifacts.json"
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":21},{"name":"lex-iso-metadata","id":22},{"name":"lex-toolchain-prefix","id":23}]}' >"$SEEDS/100/artifacts.json"
 # 300 has packages but no metadata artifact: it can never be a seed.
 printf '{"artifacts":[{"name":"lex-compiled-packages","id":31}]}' >"$SEEDS/300/artifacts.json"
 printf 'Toolchain fingerprint: tcNew\nHost tools fingerprint: tlNew\nRecipes fingerprint: rfNew\n' >"$SEEDS/200/BUILD-INFO.txt"
@@ -274,6 +277,25 @@ select_seed() { # select_seed ENV... -- runs the selector with the offline fixtu
 expect_rc "seed: newest compatible run is selected automatically" 0 select_seed
 expect_grep "seed: matching recipes reuse the frozen package set" '^mode=iso$' "$WORK/seed-out.txt"
 expect_grep "seed: the selected run id is reported" '^run_id=200$' "$WORK/seed-out.txt"
+
+# A package archive from an ISO-only run may be complete while that run has no
+# toolchain-prefix artifact. It must not be selected as an artifact seed on a cache miss.
+PREFIX="$WORK/prefix"; mkdir -p "$PREFIX/900" "$PREFIX/800"
+printf '{"workflow_runs":[{"id":900,"conclusion":"success"},{"id":800,"conclusion":"success"}]}' >"$PREFIX/runs.json"
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":91},{"name":"lex-iso-metadata","id":92}]}' >"$PREFIX/900/artifacts.json"
+printf '{"artifacts":[{"name":"lex-compiled-packages","id":81},{"name":"lex-iso-metadata","id":82},{"name":"lex-toolchain-prefix","id":83}]}' >"$PREFIX/800/artifacts.json"
+for id in 900 800; do
+  printf 'Toolchain fingerprint: tcNew\nHost tools fingerprint: tlNew\nRecipes fingerprint: rfNew\n' >"$PREFIX/$id/BUILD-INFO.txt"
+done
+select_prefix() {
+  env REPO=triontechno/trion CURRENT_RUN_ID=999 TOOLCHAIN_FP=tcNew TOOLS_FP=tlNew \
+    RECIPES_FP=rfNew SEED_RUNS_JSON="$PREFIX/runs.json" SEED_ARTIFACTS_DIR="$PREFIX" GH_BIN=/bin/false \
+    GITHUB_OUTPUT="$WORK/seed-out.txt" "$@" "$SEED" >"$WORK/out.txt" 2>&1
+}
+: >"$WORK/seed-out.txt"
+expect_rc "seed: missing toolchain artifact falls back instead of failing restore" 0 select_prefix
+expect_grep "seed: incomplete newest seed is skipped" '^run_id=800$' "$WORK/seed-out.txt"
+expect_grep "seed: missing prefix reason is explicit" 'no toolchain-prefix artifact' "$WORK/out.txt"
 : >"$WORK/seed-out.txt"
 expect_rc "seed: changed recipe set downgrades to incremental compile" 0 select_seed RECIPES_FP=rfChanged
 expect_grep "seed: changed recipes compile only stale packages" '^mode=both$' "$WORK/seed-out.txt"
@@ -303,7 +325,7 @@ expect_grep "seed: compile-only mode is reported" '^mode=compile$' "$WORK/seed-o
 GREEN="$WORK/green"; mkdir -p "$GREEN/400" "$GREEN/350"
 printf '{"workflow_runs":[{"id":400,"conclusion":"failure"},{"id":350,"conclusion":"success"}]}' >"$GREEN/runs.json"
 for id in 400 350; do
-  printf '{"artifacts":[{"name":"lex-compiled-packages","id":1},{"name":"lex-iso-metadata","id":2}]}' >"$GREEN/$id/artifacts.json"
+  printf '{"artifacts":[{"name":"lex-compiled-packages","id":1},{"name":"lex-iso-metadata","id":2},{"name":"lex-toolchain-prefix","id":3}]}' >"$GREEN/$id/artifacts.json"
   printf 'Toolchain fingerprint: tcNew\nHost tools fingerprint: tlNew\nRecipes fingerprint: rfNew\n' >"$GREEN/$id/BUILD-INFO.txt"
 done
 select_green() {
@@ -495,6 +517,38 @@ if problems:
 PY
 }
 expect_rc "assembled runs republish the package set they reused" 0 seed_publish_check
+
+# mode=both must restore the seed package archive before validating and rebuilding stale
+# packages; image creation must be blocked unless both integrity gates pass.
+seed_restore_and_image_gate_check() {
+  python3 - "$SCRIPTS/../workflows/lex-iso-builder.yml" <<'PY'
+import sys
+workflow = open(sys.argv[1]).read()
+problems = []
+def step(name):
+    try:
+        return workflow.split(f"- name: {name}", 1)[1].split("- name: ", 1)[0]
+    except IndexError:
+        problems.append(f"missing workflow step: {name}")
+        return ""
+for name in ("Restore compiled packages from an earlier run", "Restore existing compiled packages"):
+    block = step(name)
+    if "steps.reuse.outputs.mode != 'compile'" not in block:
+        problems.append(f"{name} must restore package artifacts for both iso and incremental modes")
+for name in ("Build Lex Live ISO", "Build Lex Installer ISO", "Build installed-system disk image"):
+    block = step(name)
+    for gate in ("steps.verify-state.outcome == 'success'", "steps.verify-signatures.outcome == 'success'"):
+        if gate not in block:
+            problems.append(f"{name} is not gated on {gate}")
+for name, expected_id in (("Verify compiled state", "id: verify-state"), ("Verify all compiled package signatures", "id: verify-signatures")):
+    if expected_id not in step(name):
+        problems.append(f"{name} has no stable step id for downstream gating")
+if problems:
+    print("; ".join(problems))
+    sys.exit(1)
+PY
+}
+expect_rc "incremental restore is enabled and invalid package sets cannot produce ISOs" 0 seed_restore_and_image_gate_check
 
 echo "== kernel/userspace ABI"
 ROOT="$(cd "$SCRIPTS/../.." && pwd)"
