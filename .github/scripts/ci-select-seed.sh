@@ -95,6 +95,9 @@ seed_status() { # seed_status RUN_ID -> "fingerprints|reason"; prints nothing us
   artifacts="$(artifacts_for "$id")"
   art_id="$(awk '$1 == "lex-compiled-packages" { print $2; exit }' <<<"$artifacts")"
   [[ -n "$art_id" ]] || { echo "no compiled-package artifact"; return 1; }
+  local prefix_id
+  prefix_id="$(awk '$1 == "lex-toolchain-prefix" { print $2; exit }' <<<"$artifacts")"
+  [[ -n "$prefix_id" ]] || { echo "no toolchain-prefix artifact"; return 1; }
   art_id="$(awk '$1 == "lex-iso-metadata" { print $2; exit }' <<<"$artifacts")"
   [[ -n "$art_id" ]] || { echo "no build metadata artifact"; return 1; }
   info="$(build_info_for "$id" "$art_id")" || { echo "build metadata unreadable"; return 1; }
