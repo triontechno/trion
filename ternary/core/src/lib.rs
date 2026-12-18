@@ -1,4 +1,4 @@
-//! Balanced-ternary arithmetic for Trion.
+//! Balanced-ternary arithmetic for Lex.
 //!
 //! Trits are -1, 0, +1. Text uses T for -1, 0 for zero, and 1 for +1.
 //! This is a software model that runs on conventional binary hardware.
