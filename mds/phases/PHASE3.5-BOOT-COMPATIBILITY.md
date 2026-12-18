@@ -211,3 +211,35 @@ Report the milestone using three distinct states:
 - **CI observed:** automation recognized the expected result.
 
 These states must never be conflated. Phase 3.5 completion is based on the documented manual compatibility matrix and its acceptance criteria; CI is supporting evidence and a regression aid, not the final authority.
+
+
+## 13. CI regression checks and package-cache incident (2026-12-18)
+
+Investigation of workflow run [50041147495](https://github.com/triontechno/trion/actions/runs/50041147495) identified a package-seed handoff defect. The missing `build/repo` and `build/ci-state.txt` messages were downstream symptoms; the selected package archive itself was not missing or corrupt.
+
+### Evidence
+
+- The selected seed was run `49979145614`.
+- Its `lex-compiled-packages` artifact was downloaded and inspected. The archive contains `build/repo`, 93 `.pkgar` packages, `build/ci-state.txt`, the public signing key, and both desktop and installer `repo.tag` files.
+- That seed run did **not** publish a `lex-toolchain-prefix` artifact.
+- This is expected for an ISO-only packaging run: the workflow only packs a new toolchain prefix when `MODE != iso`.
+- The consuming workflow nevertheless attempted to download `lex-toolchain-prefix` from every selected run when its Actions toolchain cache missed. That required download failed before the compiled-package archive restore step ran.
+- Consequently, the package restore was skipped and the fresh runner workspace had no `build/repo` or `build/ci-state.txt`. The subsequent package-state and signature checks correctly reported those paths missing.
+- The workflow then continued into ISO generation because its image-build steps used `!cancelled()` rather than requiring successful package-state and signature verification. A generated ISO from that run must therefore not be treated as proof that the selected package set was valid.
+
+**Conclusion:** `build/repo` was present inside the selected package artifact. It was never extracted into the consuming runner workspace because an unrelated, absent toolchain-prefix artifact failed first. The package archive was not deleted.
+
+### Required automated regression gates
+
+The CI helper test suite and workflow wiring must enforce all of the following:
+
+- [ ] Seed selection rejects an artifact seed that has no toolchain-prefix archive, so the workflow does not select a seed that will fail at the mandatory prefix-download step.
+- [ ] If the newest compatible run lacks that prefix artifact, seed selection falls back to an older compatible run that has the complete set.
+- [ ] Both `mode=iso` and `mode=both` restore the compiled-package archive before image assembly; `mode=both` then validates stamps and rebuilds only stale packages.
+- [ ] Package archive restoration is tested independently of the toolchain-prefix archive; it must restore the repository, state manifest, public key and both repository tags.
+- [ ] Live ISO, Installer ISO and installed-disk image generation are gated on **both** successful compiled-state verification and successful package-signature verification.
+- [ ] A failed or skipped integrity check cannot produce or publish boot-validation artifacts.
+- [ ] UEFI validation remains strict: firmware, kernel, userspace and operational login evidence are distinct stages; timeout or skipped validation is never a pass.
+- [ ] QEMU diagnostics retain serial output, debug-console output, QEMU stderr and the machine-readable last-stage result.
+
+These are CI regression protections, not a replacement for the manual compatibility matrix in this document.
