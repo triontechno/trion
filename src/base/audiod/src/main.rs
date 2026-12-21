@@ -1,6 +1,4 @@
 //! The audio daemon for RedoxOS.
-use std::mem::MaybeUninit;
-use std::ptr::addr_of_mut;
 use std::sync::{Arc, Mutex};
 use std::{process, thread};
 
@@ -61,14 +59,12 @@ fn scheme_thread(inner_mutex: Arc<Mutex<AudioSchemeInner>>, pid: usize, hw_file:
 fn daemon(daemon: SchemeDaemon) -> anyhow::Result<()> {
     // Handle signals from the hw thread
 
-    let new_sigaction = unsafe {
-        let mut sigaction = MaybeUninit::<libc::sigaction>::uninit();
-        addr_of_mut!((*sigaction.as_mut_ptr()).sa_flags).write(0);
-        libc::sigemptyset(addr_of_mut!((*sigaction.as_mut_ptr()).sa_mask));
-        addr_of_mut!((*sigaction.as_mut_ptr()).sa_sigaction)
-            .write(sigusr_handler as *const () as usize);
-        sigaction.assume_init()
-    };
+    let mut new_sigaction: libc::sigaction = unsafe { core::mem::zeroed() };
+    new_sigaction.sa_flags = 0;
+    unsafe {
+        libc::sigemptyset(&mut new_sigaction.sa_mask);
+    }
+    new_sigaction.sa_handler = sigusr_handler as usize;
     libredox::call::sigaction(flag::SIGUSR1, Some(&new_sigaction), None)?;
 
     let pid = libredox::call::getpid()?;
@@ -79,7 +75,7 @@ fn daemon(daemon: SchemeDaemon) -> anyhow::Result<()> {
 
     let mut scheme = AudioScheme::new();
 
-    let _ = daemon.ready_sync_scheme(&socket, &mut scheme).unwrap();
+    let _ = daemon.ready_sync_scheme(&socket, &mut scheme);
 
     // Enter a constrained namespace
     let ns = libredox::call::mkns(&[
