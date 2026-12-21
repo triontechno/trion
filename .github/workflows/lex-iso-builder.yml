@@ -423,9 +423,15 @@ jobs:
         shell: bash
         env:
           COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+          MODE: ${{ steps.reuse.outputs.mode }}
         run: |
-          state=incomplete
-          [[ "$COMPILE_OUTCOME" == success ]] && state=complete
+          if [[ "$MODE" == iso ]]; then
+            # ISO mode reuses frozen package sets; compiled state is complete by reuse
+            state=complete
+          else
+            state=incomplete
+            [[ "$COMPILE_OUTCOME" == success ]] && state=complete
+          fi
           .github/scripts/ci-pkg-cache.sh manifest "$state"
 
       - name: Check toolchain prefix is complete
