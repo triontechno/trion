@@ -64,7 +64,7 @@ fn daemon(daemon: SchemeDaemon) -> anyhow::Result<()> {
     unsafe {
         libc::sigemptyset(&mut new_sigaction.sa_mask);
     }
-    new_sigaction.sa_handler = sigusr_handler as usize;
+    new_sigaction.sa_sigaction = Some(sigusr_handler as usize); new_sigaction.sa_flags = libc::SA_SIGINFO;
     libredox::call::sigaction(flag::SIGUSR1, Some(&new_sigaction), None)?;
 
     let pid = libredox::call::getpid()?;
