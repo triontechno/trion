@@ -380,6 +380,27 @@ jobs:
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
+
+          # Detect available memory and calculate safe compilation parallelism.
+          # GitHub Actions runners have variable memory; we default conservatively
+          # and reduce parallelism when memory pressure is detected.
+          AVAIL_MEM_MB=$(( $(free -m | grep '^Mem:' | awk '{print $4}') ))
+          # If free memory is unavailable, try total minus used
+          if [[ "$AVAIL_MEM_MB" -lt 1 ]]; then
+            AVAIL_MEM_MB=$(( $(free -m | grep '^Mem:' | awk '{print $2}') / 2 ))
+          fi
+          # Safe parallelism: more memory = more parallel jobs, but cap at 8
+          if [[ "$AVAIL_MEM_MB" -ge 8000 ]]; then
+            SAFE_JOBS=8
+          elif [[ "$AVAIL_MEM_MB" -ge 4000 ]]; then
+            SAFE_JOBS=4
+          elif [[ "$AVAIL_MEM_MB" -ge 2000 ]]; then
+            SAFE_JOBS=2
+          else
+            SAFE_JOBS=1
+          fi
+          ci_note "memory detection: ${AVAIL_MEM_MB}MB available, parallelism=-${SAFE_JOBS}"
+
           for config in desktop installer; do
             args=(-C build ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS")
             CI_RETRIES=3 ci_run "fetch sources ($config)" make "${args[@]}" fetch
@@ -402,9 +423,41 @@ jobs:
               ci_note "$config recipe plan: $recipe_total recipes"
             fi
 
-            if ! CI_PROGRESS_TOTAL="$recipe_total" ci_run "compile recipes ($config)" make "${args[@]}" repo; then
+            # Compile recipes with memory-aware parallelism.
+            # Retry with decreasing parallelism on OOM; max 3 attempts.
+            compiled=false
+            for attempt in 1 2 3; do
+              # Recalculate parallelism each attempt (memory may vary)
+              CURRENT_JOBS=$SAFE_JOBS
+              # If not first attempt, reduce parallelism
+              if [[ "$attempt" -gt 1 ]]; then
+                if [[ "$CURRENT_JOBS" -gt 1 ]]; then
+                  CURRENT_JOBS=$((CURRENT_JOBS - 1))
+                fi
+                ci_note "retry attempt $attempt with parallelism -j$CURRENT_JOBS"
+              fi
+              if CI_PROGRESS_TOTAL="$recipe_total" ci_run "compile recipes ($config - attempt $attempt)" make "${args[@]}" "-j$CURRENT_JOBS" repo; then
+                compiled=true
+                break
+              fi
+              # Check if failure was OOM
+              OOM_DETECTED=false
+              if sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' >/dev/null 2>&1; then
+                OOM_DETECTED=true
+                ci_note "OOM detected on attempt $attempt; will retry with lower parallelism"
+              fi
+              # Clear any partial state from failed attempt
+              _ci_clean <"$plan_log" 2>/dev/null || true
+              if [[ "$OOM_DETECTED" == "false" || "$attempt" -eq 3 ]]; then
+                # Not an OOM error (or last attempt): re-throw the failure
+                sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
+                exit 1
+              fi
+              # OOM on attempt < 3: retry with lower parallelism
+              ci_note "OOM on attempt $attempt; retrying with -j$CURRENT_JOBS"
+            done
+            if [[ "$compiled" != "true" ]]; then
               ci_warn "OOM check ($config)"
-              sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
               exit 1
             fi
           done
