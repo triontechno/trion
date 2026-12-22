@@ -64,7 +64,7 @@ on:
           - iso
           - both
           - compile
-        default: auto
+        default: iso
       publish_cache:
         description: "Publish this run's package set to the lex-pkg-cache release after UEFI validation passes. Only honoured on main; pushes to main always publish."
         type: boolean
