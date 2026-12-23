@@ -295,31 +295,20 @@ select_prefix() {
 : >"$WORK/seed-out.txt"
 expect_rc "seed: missing toolchain artifact falls back instead of failing restore" 0 select_prefix
 expect_grep "seed: incomplete newest seed is skipped" '^run_id=800$' "$WORK/seed-out.txt"
-expect_grep "seed: missing prefix reason is explicit" 'no toolchain-prefix artifact' "$WORK/out.txt"
+expect_grep "seed: missing prefix reason is explicit" 'no lex-toolchain-prefix artifact' "$WORK/out.txt"
 : >"$WORK/seed-out.txt"
-expect_rc "seed: changed recipe set downgrades to incremental compile" 0 select_seed RECIPES_FP=rfChanged
-expect_grep "seed: changed recipes compile only stale packages" '^mode=both$' "$WORK/seed-out.txt"
+expect_rc "seed: changed recipe set still assembles" 0 select_seed RECIPES_FP=rfChanged
+expect_grep "seed: changed recipes stay mode=iso" '^mode=iso$' "$WORK/seed-out.txt"
 : >"$WORK/seed-out.txt"
-expect_rc "seed: host-tools mismatch still reuses packages" 0 select_seed TOOLS_FP=tlChanged
-expect_grep "seed: host-tools mismatch downgrades to incremental compile" '^mode=both$' "$WORK/seed-out.txt"
-expect_grep "seed: host-tools mismatch still selects the run" '^run_id=200$' "$WORK/seed-out.txt"
-: >"$WORK/seed-out.txt"
-expect_rc "seed: explicit host-tools mismatch is accepted" 0 select_seed INPUT_RUN_ID=200 TOOLS_FP=tlChanged
-expect_grep "seed: explicit host-tools mismatch uses the run" '^run_id=200$' "$WORK/seed-out.txt"
-expect_grep "seed: explicit host-tools mismatch rebuilds incrementally" '^mode=both$' "$WORK/seed-out.txt"
-: >"$WORK/seed-out.txt"
-expect_rc "seed: a foreign toolchain is never accepted" 0 select_seed TOOLCHAIN_FP=tcOther TOOLS_FP=tlOther
-expect_grep "seed: no compatible run means a full compile" '^mode=both$' "$WORK/seed-out.txt"
-expect_grep "seed: no compatible run reports no seed" '^run_id=$' "$WORK/seed-out.txt"
+expect_rc "seed: a mode input cannot override iso" 0 select_seed INPUT_MODE=compile
+expect_grep "seed: mode stays iso" '^mode=iso$' "$WORK/seed-out.txt"
+expect_rc "seed: host-tools mismatch fails instead of compiling" 1 select_seed TOOLS_FP=tlChanged
+expect_rc "seed: a foreign toolchain fails instead of compiling" 1 select_seed TOOLCHAIN_FP=tcOther
 : >"$WORK/seed-out.txt"
 expect_rc "seed: explicit run id is honoured" 0 select_seed INPUT_RUN_ID=200
 expect_grep "seed: explicit run id is used" '^run_id=200$' "$WORK/seed-out.txt"
-: >"$WORK/seed-out.txt"
 expect_rc "seed: incompatible explicit run id fails loudly" 1 select_seed INPUT_RUN_ID=100
 expect_grep "seed: incompatible explicit run id names the reason" 'fingerprint mismatch' "$WORK/out.txt"
-: >"$WORK/seed-out.txt"
-expect_rc "seed: compile-only mode needs no seed" 0 select_seed INPUT_MODE=compile
-expect_grep "seed: compile-only mode is reported" '^mode=compile$' "$WORK/seed-out.txt"
 
 # Default seed prefers a fully green run over a newer compatible run that failed.
 GREEN="$WORK/green"; mkdir -p "$GREEN/400" "$GREEN/350"
@@ -336,12 +325,12 @@ select_green() {
 : >"$WORK/seed-out.txt"
 expect_rc "seed: a fully green run is preferred" 0 select_green
 expect_grep "seed: the older green run beats the newer failed run" '^run_id=350$' "$WORK/seed-out.txt"
-expect_grep "seed: the green run is reported as such" 'latest fully green run' "$WORK/seed-out.txt"
+expect_grep "seed: the green run is reported as such" 'conclusion success' "$WORK/seed-out.txt"
 printf '{"workflow_runs":[{"id":400,"conclusion":"failure"},{"id":350,"conclusion":"cancelled"}]}' >"$GREEN/runs.json"
 : >"$WORK/seed-out.txt"
 expect_rc "seed: with no green run the newest compatible run is used" 0 select_green
 expect_grep "seed: fallback picks the newest compatible run" '^run_id=400$' "$WORK/seed-out.txt"
-expect_grep "seed: fallback to a non-green run is announced" 'no fully green run' "$WORK/out.txt"
+expect_grep "seed: fallback to a non-green run is reported" 'conclusion failure' "$WORK/seed-out.txt"
 
 echo "== package release cache"
 REL="$WORK/release"; mkdir -p "$REL/assets" "$WORK/relbin"
@@ -408,12 +397,11 @@ expect_grep "seed: a matching release is frozen" '^mode=iso$' "$WORK/seed-out.tx
 expect_grep "seed: the release seed is flagged" '^release=true$' "$WORK/seed-out.txt"
 expect_grep "seed: the release beats run artifacts" '^source=package release$' "$WORK/seed-out.txt"
 : >"$WORK/seed-out.txt"
-expect_rc "seed: changed recipes rebuild incrementally from the release" 0 select_release RECIPES_FP=rfChanged
-expect_grep "seed: changed recipes use mode=both on the release" '^mode=both$' "$WORK/seed-out.txt"
+expect_rc "seed: changed recipes still assemble from the release" 0 select_release RECIPES_FP=rfChanged
+expect_grep "seed: changed recipes stay mode=iso on the release" '^mode=iso$' "$WORK/seed-out.txt"
 expect_grep "seed: changed recipes still seed from the release" '^release=true$' "$WORK/seed-out.txt"
 : >"$WORK/seed-out.txt"
-expect_rc "seed: a release from another toolchain is ignored" 0 select_release TOOLCHAIN_FP=tcOther TOOLS_FP=tlOther
-expect_grep "seed: a foreign release is not used" '^release=false$' "$WORK/seed-out.txt"
+expect_rc "seed: a release from another toolchain is not used" 1 select_release TOOLCHAIN_FP=tcOther TOOLS_FP=tlOther
 : >"$WORK/seed-out.txt"
 expect_rc "seed: an explicit run id still wins over the release" 0 select_release INPUT_RUN_ID=200
 expect_grep "seed: the explicit run is used" '^run_id=200$' "$WORK/seed-out.txt"

@@ -3,15 +3,9 @@ name: Lex Live and Installer ISO
 # Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
 # Installer ISO and an installed-system disk image -> UEFI boot validation.
 #
-# Package reuse is automatic. Every run starts from the rolling "lex-pkg-cache" release,
-# which holds the newest package set that was built on main and passed UEFI validation.
-# When the recipe set is unchanged the images are assembled from those packages
-# (mode=iso); when it changed, the restored packages are kept and only the packages whose
-# inputs changed are rebuilt (mode=both). After a green UEFI validation on main, the
-# publish job writes the refreshed package set back to the release, so the next run
-# starts from it. Pull request runs only read the release. If the release is missing or
-# built with another toolchain, the seed falls back to the newest compatible earlier
-# run; explicit run ids remain available for recovery and reproducibility.
+# This workflow does not compile packages: the build mode is always iso. It reuses the
+# "lex-pkg-cache" release or an earlier run's package set (see ci-select-seed.sh), so
+# changes under src/ and build/recipes/ are not built into the images.
 #
 # The package-signing private key is never stored in the release or in artifacts: runs
 # that rebuild packages read it from the LEX_PKG_SIGNING_KEY Actions secret (and the
@@ -56,15 +50,6 @@ on:
 
   workflow_dispatch:
     inputs:
-      mode:
-        description: "auto = reuse the newest compatible seed and compile only stale packages; iso = force the frozen package set; both = rebuild stale packages then assemble; compile = rebuild packages only"
-        type: choice
-        options:
-          - auto
-          - iso
-          - both
-          - compile
-        default: iso
       publish_cache:
         description: "Publish this run's package set to the lex-pkg-cache release after UEFI validation passes. Only honoured on main; pushes to main always publish."
         type: boolean
@@ -152,8 +137,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
-          INPUT_MODE: ${{ github.event.inputs.mode }}
-          EVENT_NAME: ${{ github.event_name }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           REPO: ${{ github.repository }}
           CURRENT_RUN_ID: ${{ github.run_id }}
