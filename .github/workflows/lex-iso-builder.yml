@@ -3,7 +3,7 @@ name: Lex Live and Installer ISO
 # Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
 # Installer ISO and an installed-system disk image -> UEFI boot validation.
 #
-# This workflow does not compile packages: the build mode is always iso. It reuses the
+# This workflow does not compile packages (except a manual run with "rebuild" ticked). It reuses the
 # "lex-pkg-cache" release or an earlier run's package set (see ci-select-seed.sh), so
 # changes under src/ and build/recipes/ are not built into the images.
 #
@@ -50,6 +50,10 @@ on:
 
   workflow_dispatch:
     inputs:
+      rebuild:
+        description: "One-off: recompile changed packages on top of the seed, then assemble. Later ISO builds reuse the result."
+        type: boolean
+        default: false
       publish_cache:
         description: "Publish this run's package set to the lex-pkg-cache release after UEFI validation passes. Only honoured on main; pushes to main always publish."
         type: boolean
@@ -137,6 +141,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
+          INPUT_REBUILD: ${{ github.event.inputs.rebuild }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           REPO: ${{ github.repository }}
           CURRENT_RUN_ID: ${{ github.run_id }}

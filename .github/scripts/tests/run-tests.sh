@@ -302,6 +302,9 @@ expect_grep "seed: changed recipes stay mode=iso" '^mode=iso$' "$WORK/seed-out.t
 : >"$WORK/seed-out.txt"
 expect_rc "seed: a mode input cannot override iso" 0 select_seed INPUT_MODE=compile
 expect_grep "seed: mode stays iso" '^mode=iso$' "$WORK/seed-out.txt"
+: >"$WORK/seed-out.txt"
+expect_rc "seed: a manual rebuild is allowed" 0 select_seed INPUT_REBUILD=true
+expect_grep "seed: a manual rebuild uses mode=both" '^mode=both$' "$WORK/seed-out.txt"
 expect_rc "seed: host-tools mismatch fails instead of compiling" 1 select_seed TOOLS_FP=tlChanged
 expect_rc "seed: a foreign toolchain fails instead of compiling" 1 select_seed TOOLCHAIN_FP=tcOther
 : >"$WORK/seed-out.txt"

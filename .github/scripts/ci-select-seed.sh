@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Selects the compiled-package seed for the Lex ISO pipeline.
 #
-# The build mode is ALWAYS iso: images are assembled from an already compiled package set.
-# No input, label or fingerprint change can turn it into a compile. Note that this means
-# changes under src/ and build/recipes/ are NOT built into the images.
+# The build mode is iso: images are assembled from an already compiled package set, so
+# changes under src/ and build/recipes/ are NOT built into them. The one exception is a
+# manual run with the "rebuild" box ticked (INPUT_REBUILD=true), which recompiles changed
+# packages on top of the seed. Pushes and pull requests can never do that.
 #
 # Seed priority:
 #   1. explicit workflow_dispatch run id, or a reuse-run-<id> pull request label
@@ -76,12 +77,16 @@ check_run() {
 }
 
 emit() { # emit RUN_ID SOURCE RELEASE
+  local mode=iso reason="compiled packages are reused; nothing is rebuilt"
+  if [[ "${INPUT_REBUILD:-}" == true ]]; then
+    mode=both reason="manual rebuild of changed packages"
+  fi
   ci_output run_id "$1"
-  ci_output mode iso
+  ci_output mode "$mode"
   ci_output source "$2"
-  ci_output reason "compiled packages are reused; nothing is rebuilt"
+  ci_output reason "$reason"
   ci_output release "$3"
-  ci_note "package seed: ${1:-release} ($2); build mode=iso; nothing is rebuilt"
+  ci_note "package seed: ${1:-release} ($2); build mode=$mode; $reason"
 }
 
 explicit="${INPUT_RUN_ID:-}"
