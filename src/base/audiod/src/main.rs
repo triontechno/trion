@@ -29,7 +29,7 @@ fn install_wake_handler() -> anyhow::Result<()> {
     // SAFETY: an all-zero sigaction is valid, and the handler does nothing.
     let mut action: libc::sigaction = unsafe { core::mem::zeroed() };
     unsafe { libc::sigemptyset(&mut action.sa_mask) };
-    action.sa_sigaction = wake_handler as usize;
+    action.sa_sigaction = wake_handler as *const () as usize;
     libredox::call::sigaction(flag::SIGUSR1, Some(&action), None)
         .context("failed to install the SIGUSR1 handler")?;
     Ok(())
