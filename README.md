@@ -32,7 +32,7 @@ Automation lives in .github/ and helper scripts live in scripts/. See mds/archit
 ## Product requirements and roadmap
 
 - [Cross-platform strengths and corrected trade-offs](mds/architecture/CROSS-PLATFORM-REQUIREMENTS.md)
-- [Master roadmap — Phases 1–7](mds/phases/ROADMAP.md)
+- [Master roadmap — Phases 1–9](mds/phases/ROADMAP.md)\n- [Phase 9 — Rival other OSs](mds/phases/Phase%209%20-%20Rival%20other%20OSs.md)
 - [Phase 7 — Lex Native AI](mds/phases/Phase%207.md)
 - [Phase 3 — Core Platform and Hardware Excellence](mds/phases/Phase%203.md)
 
