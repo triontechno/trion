@@ -34,6 +34,8 @@ BOOT="$SCRIPTS/qemu-boot-test.sh"
 
 echo "== boot-stage analyser"
 expect_rc "good boot passes" 0 "$BOOT" --analyze "$FIX/good-boot.log"
+expect_rc "current init switchroot log reaches operational state" 0 "$BOOT" --analyze "$FIX/current-init-switchroot.log"
+expect_grep "current init switchroot is recognized as userspace" 'userspace=direct operational=direct' "$WORK/out.txt"
 expect_rc "good boot passes with the Lex banner" 0 "$BOOT" --analyze "$FIX/good-boot-lex-banner.log"
 expect_rc "kernel evidence implies firmware (inferred)" 0 "$BOOT" --analyze "$FIX/good-boot-no-firmware-marker.log"
 expect_grep "inferred firmware is labelled as such" 'firmware=inferred' "$WORK/out.txt"
