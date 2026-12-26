@@ -1,0 +1,6 @@
+BdsDxe: starting Boot0001 "UEFI Non-Block Boot Device"
+Redox OS Bootloader 1.0.0 on x86_64/UEFI
+Redox OS starting...
+init: switchroot to /scheme/initfs /scheme/initfs/etc
+init: switchroot to /usr /etc
+redox login: 
