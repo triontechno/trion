@@ -103,11 +103,10 @@ jobs:
             [[ "$changed" -eq 1 ]] || break
           done
 
-          # Extract Redox .pkgar packages. pkgar verifies against the matching
-          # public key when one is present in the compiled artifact.
+          # Extract Redox .pkgar packages using the public key shipped with the artifact.
           mapfile -d '' pkgars < <(find "$ROOT" "$EXTRACTED" -type f -name '*.pkgar' -print0 2>/dev/null)
           if (("${#pkgars[@]}" > 0)); then
-            mapfile -d '' keys < <(find "$ROOT" "$EXTRACTED" -type f \( -name '*.pub.toml' -o -name 'id_ed25519.pub.toml' \) -print0 2>/dev/null)
+            mapfile -d '' keys < <(find "$ROOT" "$EXTRACTED" -type f -name '*.pub.toml' -print0 2>/dev/null)
             if (("${#keys[@]}" == 0)); then
               echo "::error::Found .pkgar files but no public signing key (*.pub.toml) in the artifact."
               exit 1
@@ -124,13 +123,11 @@ jobs:
             done
           fi
 
-          find "$ROOT" "$EXTRACTED" -type f -printf '%p\n' | sort > extracted-file-list.txt
           echo "Candidate executables:"
-          find "$ROOT" "$EXTRACTED" -type f \( -name netstack -o -name audiod -o -name 'netstack-*' -o -name 'audiod-*' \) -print
+          find "$ROOT" "$EXTRACTED" -type f \( -name netstack -o -name audiod \) -print
 
           locate_binary() {
-            local name="$1"
-            find "$ROOT" "$EXTRACTED" -type f -name "$name" -print -quit
+            find "$ROOT" "$EXTRACTED" -type f -name "$1" -print -quit
           }
 
           symbolize_one() {
@@ -151,13 +148,13 @@ jobs:
             local output
             output="$(addr2line -e "$binary" -f -C -a "$@" 2>&1 || true)"
             printf '%s\n' "$output" | tee -a "$GITHUB_STEP_SUMMARY"
-            printf '%s\n' "$output"
 
-            # If addr2line cannot resolve any of the requested addresses,
-            # emit the exact disassembly window around every address.
+            # If any address resolves to ??, show the instruction window around every address.
             if grep -Eq '(^|[[:space:]])\?\?([[:space:]]|$)|\?\?:\?' <<< "$output"; then
-              echo
-              echo "[$name] Symbols are missing/stripped; falling back to objdump (±0x20 bytes)." | tee -a "$GITHUB_STEP_SUMMARY"
+              {
+                echo
+                echo "[$name] Symbols are missing/stripped; objdump fallback (±0x20 bytes)."
+              } | tee -a "$GITHUB_STEP_SUMMARY"
               for address in "$@"; do
                 value="${address#0x}"
                 start=$((16#$value - 0x20))
@@ -180,5 +177,5 @@ jobs:
             echo
             echo "---"
             echo "Source workflow run: $SOURCE_RUN_ID"
-            echo "Artifact: `lex-compiled-packages`"
+            echo "Artifact: lex-compiled-packages"
           } >> "$GITHUB_STEP_SUMMARY"
