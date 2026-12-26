@@ -1,6 +1,8 @@
+//! The `audio:` scheme. Opening the root gives a playback stream, `volume` the volume.
+
 use std::collections::VecDeque;
 use std::str;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use redox_scheme::scheme::SchemeSync;
 use redox_scheme::{CallerCtx, OpenResult};
@@ -8,81 +10,61 @@ use scheme_utils::HandleMap;
 use syscall::error::{Error, Result, EACCES, EBADF, EINVAL, ENOENT, EWOULDBLOCK};
 use syscall::schemev2::NewFdFlags;
 
-// The strict buffer size of the audiohw: driver
-const HW_BUFFER_SIZE: usize = 512;
-// The desired buffer size of each handle
-const HANDLE_BUFFER_SIZE: usize = 4096;
+use crate::mixer::{self, AudioChunk, Frame, FRAME_BYTES, PERIOD_FRAMES};
 
 enum Handle {
-    Audio { buffer: VecDeque<(i16, i16)> },
+    Audio(VecDeque<Frame>),
     // TODO: move volume to audiohw:?
-    // TODO: Use SYS_CALL to handle this better?
     Volume,
     SchemeRoot,
 }
 
-pub type AudioChunk = [(i16, i16); HW_BUFFER_SIZE];
-
-pub struct AudioSchemeInner {
+/// State shared between the scheme thread and the output thread.
+pub struct Streams {
     handles: HandleMap<Handle>,
-    volume: i32,
+    volume: u8,
 }
 
-impl AudioSchemeInner {
-    pub fn new() -> Self {
-        Self {
-            handles: HandleMap::new(),
-            volume: 50,
-        }
-    }
-
-    pub fn buffer(&mut self) -> AudioChunk {
-        let mut mix_buffer = [(0i16, 0i16); HW_BUFFER_SIZE];
-
-        // Multiply each sample by the cube of volume divided by 100
-        // This mimics natural perception of loudness
-        let volume_factor = ((self.volume as f32) / 100.0).powi(3);
-        for (_id, handle) in self.handles.iter_mut() {
-            match handle {
-                Handle::Audio { ref mut buffer } => {
-                    let mut i = 0;
-                    while i < mix_buffer.len() {
-                        if let Some(sample) = buffer.pop_front() {
-                            let left = (sample.0 as f32 * volume_factor) as i16;
-                            let right = (sample.1 as f32 * volume_factor) as i16;
-                            mix_buffer[i].0 = mix_buffer[i].0.saturating_add(left);
-                            mix_buffer[i].1 = mix_buffer[i].1.saturating_add(right);
-                        } else {
-                            break;
-                        }
-                        i += 1;
-                    }
-                }
-                _ => (),
+impl Streams {
+    /// Takes the next period from every stream and mixes them.
+    pub fn next_chunk(&mut self) -> AudioChunk {
+        let mut mix = [(0, 0); PERIOD_FRAMES];
+        let gain = mixer::gain(self.volume);
+        for handle in self.handles.values_mut() {
+            if let Handle::Audio(queue) = handle {
+                mixer::mix_into(&mut mix, queue, gain);
             }
         }
-
-        mix_buffer
+        mix
     }
+}
+
+pub type SharedStreams = Arc<Mutex<Streams>>;
+
+pub fn lock(streams: &SharedStreams) -> MutexGuard<'_, Streams> {
+    streams.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub struct AudioScheme {
-    pub inner: Arc<Mutex<AudioSchemeInner>>,
+    pub streams: SharedStreams,
 }
 
 impl AudioScheme {
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(AudioSchemeInner::new())),
+            streams: Arc::new(Mutex::new(Streams {
+                handles: HandleMap::new(),
+                volume: 50,
+            })),
         }
     }
 }
 
 impl SchemeSync for AudioScheme {
     fn scheme_root(&mut self) -> Result<usize> {
-        let mut inner = self.inner.lock().unwrap();
-        Ok(inner.handles.insert(Handle::SchemeRoot))
+        Ok(lock(&self.streams).handles.insert(Handle::SchemeRoot))
     }
+
     fn openat(
         &mut self,
         dirfd: usize,
@@ -91,26 +73,21 @@ impl SchemeSync for AudioScheme {
         _fcntl_flags: u32,
         _ctx: &CallerCtx,
     ) -> Result<OpenResult> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut streams = lock(&self.streams);
 
-        if !matches!(inner.handles.get(dirfd)?, Handle::SchemeRoot) {
+        if !matches!(streams.handles.get(dirfd)?, Handle::SchemeRoot) {
             return Err(Error::new(EACCES));
         }
 
         let (handle, flags) = match path.trim_matches('/') {
-            "" => (
-                Handle::Audio {
-                    buffer: VecDeque::new(),
-                },
-                NewFdFlags::empty(),
-            ),
+            "" => (Handle::Audio(VecDeque::new()), NewFdFlags::empty()),
             "volume" => (Handle::Volume, NewFdFlags::POSITIONED),
             _ => return Err(Error::new(ENOENT)),
         };
 
-        let id = inner.handles.insert(handle);
+        let number = streams.handles.insert(handle);
 
-        Ok(OpenResult::ThisScheme { number: id, flags })
+        Ok(OpenResult::ThisScheme { number, flags })
     }
 
     fn read(
@@ -121,27 +98,19 @@ impl SchemeSync for AudioScheme {
         _flags: u32,
         _ctx: &CallerCtx,
     ) -> Result<usize> {
-        let mut inner = self.inner.lock().unwrap();
+        let streams = lock(&self.streams);
 
-        //TODO: check flags for readable
-        match inner.handles.get_mut(id)? {
-            Handle::Audio { buffer: _ } => {
-                //TODO: audio input?
-                Err(Error::new(EBADF))
-            }
+        match streams.handles.get(id)? {
             Handle::Volume => {
-                let Ok(off) = usize::try_from(off) else {
-                    return Ok(0);
-                };
-                //TODO: should we allocate every time?
-                let bytes = format!("{}", inner.volume).into_bytes();
-                let src = bytes.get(off..).unwrap_or(&[]);
+                let text = streams.volume.to_string();
+                let off = usize::try_from(off).unwrap_or(usize::MAX);
+                let src = text.as_bytes().get(off..).unwrap_or(&[]);
                 let len = src.len().min(buf.len());
                 buf[..len].copy_from_slice(&src[..len]);
-
                 Ok(len)
             }
-            Handle::SchemeRoot => Err(Error::new(EBADF)),
+            // TODO: audio input
+            Handle::Audio(_) | Handle::SchemeRoot => Err(Error::new(EBADF)),
         }
     }
 
@@ -153,47 +122,39 @@ impl SchemeSync for AudioScheme {
         _flags: u32,
         _ctx: &CallerCtx,
     ) -> Result<usize> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut streams = lock(&self.streams);
 
-        //TODO: check flags for writable
-        match inner.handles.get_mut(id)? {
-            Handle::Audio { ref mut buffer } => {
-                if buffer.len() >= HANDLE_BUFFER_SIZE {
-                    Err(Error::new(EWOULDBLOCK))
-                } else {
-                    let mut i = 0;
-                    while i + 4 <= buf.len() {
-                        buffer.push_back((
-                            (buf[i] as i16) | ((buf[i + 1] as i16) << 8),
-                            (buf[i + 2] as i16) | ((buf[i + 3] as i16) << 8),
-                        ));
-
-                        i += 4;
-                    }
-
-                    Ok(i)
+        match streams.handles.get_mut(id)? {
+            Handle::Audio(queue) => {
+                if buf.is_empty() {
+                    return Ok(0);
+                }
+                if buf.len() < FRAME_BYTES {
+                    return Err(Error::new(EINVAL));
+                }
+                match mixer::enqueue(queue, buf) {
+                    // Full: the request is retried after the next period is taken.
+                    0 => Err(Error::new(EWOULDBLOCK)),
+                    written => Ok(written),
                 }
             }
             Handle::Volume => {
-                //TODO: support other offsets?
-                if offset == 0 {
-                    let value = str::from_utf8(buf)
-                        .map_err(|_| Error::new(EINVAL))?
-                        .trim()
-                        .parse::<i32>()
-                        .map_err(|_| Error::new(EINVAL))?;
-                    if value >= 0 && value <= 100 {
-                        inner.volume = value;
-                        Ok(buf.len())
-                    } else {
-                        Err(Error::new(EINVAL))
-                    }
-                } else {
-                    // EOF
-                    Ok(0)
+                if offset != 0 {
+                    return Ok(0);
                 }
+                let volume = str::from_utf8(buf)
+                    .ok()
+                    .and_then(|text| text.trim().parse::<u8>().ok())
+                    .filter(|volume| *volume <= 100)
+                    .ok_or(Error::new(EINVAL))?;
+                streams.volume = volume;
+                Ok(buf.len())
             }
             Handle::SchemeRoot => Err(Error::new(EBADF)),
         }
+    }
+
+    fn on_close(&mut self, id: usize) {
+        lock(&self.streams).handles.remove(id);
     }
 }

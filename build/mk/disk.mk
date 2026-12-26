@@ -17,7 +17,7 @@ else
 	rm -f "$$partial"; \
 	truncate -s "$$filesystem_size"m "$$partial"; \
 	umask 002; \
-	"$(INSTALLER)" $(INSTALLER_OPTS) -c "$(FILESYSTEM_CONFIG)" "$$partial"; \
+	"$(INSTALLER)" $(INSTALLER_OPTS) -c "$(FILESYSTEM_CONFIG)" --write-bootloader="$(BUILD)/bootloader.efi" "$$partial"; \
 	test -s "$$partial"; \
 	mv -f "$$partial" "$@"; \
 	trap - EXIT HUP INT TERM; \

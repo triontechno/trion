@@ -3,15 +3,9 @@ name: Lex Live and Installer ISO
 # Canonical ISO pipeline: restore a compatible compiled package set -> assemble Live ISO,
 # Installer ISO and an installed-system disk image -> UEFI boot validation.
 #
-# Package reuse is automatic. Every run starts from the rolling "lex-pkg-cache" release,
-# which holds the newest package set that was built on main and passed UEFI validation.
-# When the recipe set is unchanged the images are assembled from those packages
-# (mode=iso); when it changed, the restored packages are kept and only the packages whose
-# inputs changed are rebuilt (mode=both). After a green UEFI validation on main, the
-# publish job writes the refreshed package set back to the release, so the next run
-# starts from it. Pull request runs only read the release. If the release is missing or
-# built with another toolchain, the seed falls back to the newest compatible earlier
-# run; explicit run ids remain available for recovery and reproducibility.
+# This workflow does not compile packages (except a manual run with "rebuild" ticked). It reuses the
+# "lex-pkg-cache" release or an earlier run's package set (see ci-select-seed.sh), so
+# changes under src/ and build/recipes/ are not built into the images.
 #
 # The package-signing private key is never stored in the release or in artifacts: runs
 # that rebuild packages read it from the LEX_PKG_SIGNING_KEY Actions secret (and the
@@ -56,15 +50,10 @@ on:
 
   workflow_dispatch:
     inputs:
-      mode:
-        description: "auto = reuse the newest compatible seed and compile only stale packages; iso = force the frozen package set; both = rebuild stale packages then assemble; compile = rebuild packages only"
-        type: choice
-        options:
-          - auto
-          - iso
-          - both
-          - compile
-        default: auto
+      rebuild:
+        description: "One-off: recompile changed packages on top of the seed, then assemble. Later ISO builds reuse the result."
+        type: boolean
+        default: false
       publish_cache:
         description: "Publish this run's package set to the lex-pkg-cache release after UEFI validation passes. Only honoured on main; pushes to main always publish."
         type: boolean
@@ -152,8 +141,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           INPUT_RUN_ID: ${{ github.event.inputs.reuse_run_id }}
-          INPUT_MODE: ${{ github.event.inputs.mode }}
-          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REBUILD: ${{ github.event.inputs.rebuild }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           REPO: ${{ github.repository }}
           CURRENT_RUN_ID: ${{ github.run_id }}
@@ -279,7 +267,7 @@ jobs:
             lex-pkgs-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}-
 
       - name: Restore compiled packages from an earlier run
-        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' && steps.reuse.outputs.run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: lex-compiled-packages
@@ -289,7 +277,7 @@ jobs:
 
       - name: Restore existing compiled packages
         id: restore-packages
-        if: ${{ steps.reuse.outputs.mode == 'iso' && steps.reuse.outputs.run_id != '' }}
+        if: ${{ steps.reuse.outputs.mode != 'compile' && steps.reuse.outputs.run_id != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -380,6 +368,27 @@ jobs:
         run: |
           set -euo pipefail
           source .github/scripts/ci-lib.sh
+
+          # Detect available memory and calculate safe compilation parallelism.
+          # GitHub Actions runners have variable memory; we default conservatively
+          # and reduce parallelism when memory pressure is detected.
+          AVAIL_MEM_MB=$(( $(free -m | grep '^Mem:' | awk '{print $4}') ))
+          # If free memory is unavailable, try total minus used
+          if [[ "$AVAIL_MEM_MB" -lt 1 ]]; then
+            AVAIL_MEM_MB=$(( $(free -m | grep '^Mem:' | awk '{print $2}') / 2 ))
+          fi
+          # Safe parallelism: more memory = more parallel jobs, but cap at 8
+          if [[ "$AVAIL_MEM_MB" -ge 8000 ]]; then
+            SAFE_JOBS=8
+          elif [[ "$AVAIL_MEM_MB" -ge 4000 ]]; then
+            SAFE_JOBS=4
+          elif [[ "$AVAIL_MEM_MB" -ge 2000 ]]; then
+            SAFE_JOBS=2
+          else
+            SAFE_JOBS=1
+          fi
+          ci_note "memory detection: ${AVAIL_MEM_MB}MB available, parallelism=-${SAFE_JOBS}"
+
           for config in desktop installer; do
             args=(-C build ARCH=x86_64 CONFIG_NAME="$config" PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS")
             CI_RETRIES=3 ci_run "fetch sources ($config)" make "${args[@]}" fetch
@@ -402,9 +411,41 @@ jobs:
               ci_note "$config recipe plan: $recipe_total recipes"
             fi
 
-            if ! CI_PROGRESS_TOTAL="$recipe_total" ci_run "compile recipes ($config)" make "${args[@]}" repo; then
+            # Compile recipes with memory-aware parallelism.
+            # Retry with decreasing parallelism on OOM; max 3 attempts.
+            compiled=false
+            for attempt in 1 2 3; do
+              # Recalculate parallelism each attempt (memory may vary)
+              CURRENT_JOBS=$SAFE_JOBS
+              # If not first attempt, reduce parallelism
+              if [[ "$attempt" -gt 1 ]]; then
+                if [[ "$CURRENT_JOBS" -gt 1 ]]; then
+                  CURRENT_JOBS=$((CURRENT_JOBS - 1))
+                fi
+                ci_note "retry attempt $attempt with parallelism -j$CURRENT_JOBS"
+              fi
+              if CI_PROGRESS_TOTAL="$recipe_total" ci_run "compile recipes ($config - attempt $attempt)" make "${args[@]}" "-j$CURRENT_JOBS" repo; then
+                compiled=true
+                break
+              fi
+              # Check if failure was OOM
+              OOM_DETECTED=false
+              if sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' >/dev/null 2>&1; then
+                OOM_DETECTED=true
+                ci_note "OOM detected on attempt $attempt; will retry with lower parallelism"
+              fi
+              # Clear any partial state from failed attempt
+              _ci_clean <"$plan_log" 2>/dev/null || true
+              if [[ "$OOM_DETECTED" == "false" || "$attempt" -eq 3 ]]; then
+                # Not an OOM error (or last attempt): re-throw the failure
+                sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
+                exit 1
+              fi
+              # OOM on attempt < 3: retry with lower parallelism
+              ci_note "OOM on attempt $attempt; retrying with -j$CURRENT_JOBS"
+            done
+            if [[ "$compiled" != "true" ]]; then
               ci_warn "OOM check ($config)"
-              sudo dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -n 10 || true
               exit 1
             fi
           done
@@ -423,9 +464,15 @@ jobs:
         shell: bash
         env:
           COMPILE_OUTCOME: ${{ steps.compile.outcome }}
+          MODE: ${{ steps.reuse.outputs.mode }}
         run: |
-          state=incomplete
-          [[ "$COMPILE_OUTCOME" == success ]] && state=complete
+          if [[ "$MODE" == iso ]]; then
+            # ISO mode reuses frozen package sets; compiled state is complete by reuse
+            state=complete
+          else
+            state=incomplete
+            [[ "$COMPILE_OUTCOME" == success ]] && state=complete
+          fi
           .github/scripts/ci-pkg-cache.sh manifest "$state"
 
       - name: Check toolchain prefix is complete
@@ -565,6 +612,7 @@ jobs:
           key: lex-tools-v3-${{ runner.os }}-${{ steps.fp.outputs.toolchain }}-${{ steps.fp.outputs.tools }}
 
       - name: Verify compiled state
+        id: verify-state
         if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         env:
           REQUIRE_SIGNING_PRIVATE_KEY: ${{ steps.reuse.outputs.mode == 'both' && '1' || '0' }}
@@ -575,6 +623,7 @@ jobs:
           .github/scripts/ci-pkg-cache.sh check-state
 
       - name: Verify all compiled package signatures
+        id: verify-signatures
         if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
         shell: bash
         run: |
@@ -584,7 +633,7 @@ jobs:
 
       - name: Build Lex Live ISO
         id: build-live
-        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' && steps.verify-state.outcome == 'success' && steps.verify-signatures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -605,7 +654,7 @@ jobs:
 
       - name: Build Lex Installer ISO
         id: build-installer
-        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' && steps.verify-state.outcome == 'success' && steps.verify-signatures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -629,7 +678,7 @@ jobs:
       # This exercises the installed layout, not the graphical installer's own UI flow.
       - name: Build installed-system disk image
         id: build-disk
-        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' }}
+        if: ${{ !cancelled() && steps.reuse.outputs.mode != 'compile' && steps.verify-state.outcome == 'success' && steps.verify-signatures.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -693,6 +742,8 @@ jobs:
           SEED_SOURCE: ${{ steps.reuse.outputs.source }}
           SEED_REASON: ${{ steps.reuse.outputs.reason }}
           COMPILE_RESULT: ${{ steps.compile.outcome }}
+          STATE_VERIFY_RESULT: ${{ steps.verify-state.outcome }}
+          SIGNATURE_VERIFY_RESULT: ${{ steps.verify-signatures.outcome }}
           LIVE_RESULT: ${{ steps.build-live.outcome }}
           INSTALLER_RESULT: ${{ steps.build-installer.outcome }}
           DISK_RESULT: ${{ steps.build-disk.outcome }}
@@ -712,6 +763,8 @@ jobs:
             echo "| Seed decision | ${SEED_REASON:-n/a} |"
             echo "| Compiled packages | ${packages:-0} |"
             echo "| Incremental package build | ${COMPILE_RESULT:-skipped} |"
+            echo "| Package state verification | ${STATE_VERIFY_RESULT:-skipped} |"
+            echo "| Package signature verification | ${SIGNATURE_VERIFY_RESULT:-skipped} |"
             echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
             echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
             echo "| Installed disk image | ${DISK_RESULT:-skipped} |"

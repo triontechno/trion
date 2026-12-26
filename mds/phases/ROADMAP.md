@@ -1,4 +1,4 @@
-# LEX OS — Master Roadmap: Phases 1–8
+# LEX OS — Master Roadmap: Phases 1–9
 
 **Status:** Consolidated proposed roadmap for execution  
 **Architecture:** ../architecture/TRION-ARCHITECTURE.md  
@@ -50,7 +50,7 @@ By the end of the roadmap, LEX should:
 | 6 | Desktop Shell and Complete User Experience | Complete desktop UI/UX, accessibility and workflows |
 | 6A | FlowOS-Inspired Integrated Desktop and Built-In App Compatibility | Full FlowOS-feature integration in LEX, including glass UI, familiar desktop workflows and built-in multi-platform app support without virtualization |
 | 7 | LEX Native AI | LEX-owned OS-level assistant with local inference |
-| 8 | LEX Core Rewrite, Security and Compatibility Expansion | Staged replacement of Redox-derived code with original LEX implementations, stronger security and broader app support |
+| 8 | LEX Core Rewrite, Security and Compatibility Expansion | Staged replacement of Redox-derived code with original LEX implementations, stronger security and broader app support |\n| 9 | Rival other OSs | Version-aware competitive research, BashPlus strategy, measurable resource/performance leadership and adaptive Liquid Glass desktop |
 
 ## 4. Phase 1 — Ternary Core
 
@@ -176,11 +176,11 @@ Phase 8 is a distinct long-term engineering phase. It progressively makes the co
 
 See [Phase 8 — Core Rewrite](Phase%208.md) for provenance rules, migration stages and acceptance gates.
 
-## 13. Cross-phase quality gates
+## 13. Phase 9 — Rival other OSs\n\nPhase 9 turns market-wide OS research into measurable LEX improvements. Its strict priorities are (1) idle and loaded RAM/CPU efficiency, (2) real-world performance and application/game/media compatibility, and (3) exceptional Liquid Glass UI with adaptive rendering and accessibility. BashPlus is treated as a foundational LEX differentiator and receives its own language/security specification; the existing Ion shell is not silently relabelled as BashPlus.\n\nSee [Phase 9 — Rival other OSs](Phase%209%20-%20Rival%20other%20OSs.md) for the competitive catalogue, evidence protocol, resource budgets, benchmark programme, architecture strategy, milestones and exit criteria.\n\n## 14. Cross-phase quality gates
 
 Every phase includes architecture review/threat model, unit/integration/regression/fuzz tests where applicable, performance/resource budgets, accessibility/localization review, recovery/rollback tests, documentation/examples/migration notes and an explicit unsupported-feature list. Attach CI evidence to completion records.
 
-## 14. Release definitions
+## 15. Release definitions
 
 - **Prototype:** demonstrable component, incomplete integration.
 - **Alpha:** integrated feature set with known limitations; not daily-driver safe.
@@ -188,6 +188,6 @@ Every phase includes architecture review/threat model, unit/integration/regressi
 - **Release candidate:** no known release-blocking defects; reproducible build and recovery verified.
 - **Stable:** phase acceptance gates pass on declared hardware with active security/update support.
 
-## 15. Change control
+## 16. Change control
 
 A roadmap entry is a plan, not proof of implementation. Phase status changes only with source changes and verifiable CI/hardware evidence. Scope changes update this roadmap, the decision log and affected specifications.
