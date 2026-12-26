@@ -82,20 +82,22 @@ jobs:
           echo "Artifact files:"
           find "$ROOT" -type f -printf '%p (%s bytes)\n' | sort
 
-          # Expand ordinary tar archives, including compressed tar variants.
-          # Repeat because an artifact may contain a tar archive inside another archive.
+          # Expand tar archives once, then allow up to two nested archive levels.
           for pass in 1 2 3; do
             changed=0
             while IFS= read -r -d '' archive; do
               case "$archive" in
                 *.tar.gz|*.tgz|*.tar.xz|*.txz|*.tar|*.tar.zst)
-                  dest="$EXTRACTED/tar-$pass-$(basename "$archive")"
+                  archive_id="$(printf '%s' "$archive" | sha256sum | cut -c1-12)"
+                  dest="$EXTRACTED/tar-$archive_id"
                   [[ -d "$dest" ]] && continue
                   mkdir -p "$dest"
                   echo "Extracting tar archive: $archive"
-                  if tar -xf "$archive" -C "$dest"; then changed=1; else
+                  if tar -xf "$archive" -C "$dest"; then
+                    changed=1
+                  else
                     echo "::warning::Could not extract tar archive: $archive"
-                    rmdir "$dest" 2>/dev/null || true
+                    rm -rf "$dest"
                   fi
                   ;;
               esac
@@ -116,7 +118,7 @@ jobs:
               [[ -d "$dest" ]] && continue
               mkdir -p "$dest"
               echo "Extracting pkgar: $archive"
-              if ! pkgar extract "${keys[0]}" "$archive" "$dest"; then
+              if ! pkgar --pkey "${keys[0]}" --archive "$archive" extract "$dest"; then
                 echo "::error::pkgar extraction failed for $archive"
                 exit 1
               fi
