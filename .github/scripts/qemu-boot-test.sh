@@ -7,7 +7,8 @@
 #
 #   firmware     UEFI firmware (OVMF) found and started the image's bootloader
 #   kernel       the Redox kernel is running      ("Redox OS starting...")
-#   userspace    the first userspace process runs ("bootstrap: ... initfs scheme")
+#   userspace    init has mounted the initfs/root namespace (legacy bootstrap marker or
+#                current "init: switchroot" marker)
 #   operational  init reached its console target; a login prompt appears on the
 #                serial console served by getty
 #
@@ -43,7 +44,7 @@ set -uo pipefail
 RE_FIRMWARE='BdsDxe: starting Boot[0-9A-Fa-f]{4}|(Redox|Lex)( OS)? [Bb]oot ?loader'
 RE_FIRMWARE_EXCLUDE='EFI Internal Shell'
 RE_KERNEL='(Redox|Lex) OS starting\.\.\.'
-RE_USERSPACE='bootstrap: (starting initfs scheme|namespace scheme start)'
+RE_USERSPACE='bootstrap: (starting initfs scheme|namespace scheme start)|init: switchroot to /scheme/initfs|init: switchroot to /usr /etc'
 RE_OPERATIONAL='(^|[^[:alnum:]_])login:'
 # Any of these, at any time, means the boot has failed.
 # "BdsDxe: failed to load" alone is not fatal: firmware tries the next boot entry. Landing
@@ -104,8 +105,10 @@ analyze_log() {
 
   STAGE_KERNEL=missing STAGE_USERSPACE=missing STAGE_OPERATIONAL=missing STAGE_FIRMWARE=missing
   [[ -n "$k" ]] && STAGE_KERNEL=direct
-  # Ordering matters: a prompt or bootstrap message that appears before the kernel
-  # banner would be firmware or boot-loader output, not the booted system.
+  # Ordering matters: a userspace marker or prompt that appears before the kernel
+  # banner would be firmware or boot-loader output, not the booted system. The current
+  # init implementation reports namespace transitions as "init: switchroot ..."; keep
+  # the older bootstrap markers accepted for images built from older userspace.
   [[ -n "$u" && -n "$k" && "$u" -gt "$k" ]] && STAGE_USERSPACE=direct
   [[ -n "$o" && "$STAGE_USERSPACE" == direct && "$o" -gt "$u" ]] && STAGE_OPERATIONAL=direct
   if [[ -n "$f" ]]; then
