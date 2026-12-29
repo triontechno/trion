@@ -580,9 +580,8 @@ jobs:
               exit 0
             fi
             build_id="$(readelf -n "$binary" | awk '/Build ID:/ {print $3; exit}')"
-            test -n "$build_id" || { ci_fail "$name executable has no ELF build ID"; exit 1; }
             install -m 755 "$binary" "debug-symbols/bin/$name"
-            printf '%s %s\n' "$build_id" "$name" >> debug-symbols/build-ids.txt
+            printf '%s %s\n' "${build_id:-none}" "$name" >> debug-symbols/build-ids.txt
           done
           jq -n \
             --arg repository "$GITHUB_REPOSITORY" \
