@@ -454,7 +454,7 @@ jobs:
           # Preserve DWARF for the two daemons under investigation. This is a targeted
           # recipe rebuild, not a rebuild of the full package set. REPO_DEBUG is forwarded
           # into Podman by build/mk/podman.mk.
-          debug_args=(-C build ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS" REPO_DEBUG=1)
+          debug_args=(-C build ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS --env REPO_DEBUG=1" REPO_DEBUG=1)
           CI_RETRIES=2 ci_run "debug binaries (netstack, audiod)" make "${debug_args[@]}" r.netstack,audiod
 
       # Stamp every package completed in this run, including when a later recipe failed, so
