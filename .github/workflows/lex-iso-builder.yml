@@ -570,7 +570,7 @@ jobs:
             mkdir -p "$dest"
             "$PKGAR" --pkey "$KEY" --archive "${archives[0]}" extract "$dest"
             binary="$(find "$dest" -type f -name "$name" -print -quit)"
-            if [[ -z "$binary" ]] || ! readelf -S "$binary" | grep -Eq '\\.debug_info|\\.zdebug_info'; then
+            if [[ -z "$binary" ]] || ! readelf -S "$binary" | grep -Eq '\.debug_info|\.zdebug_info'; then
               if [[ "$MODE" != iso && "$COMPILE_RESULT" == success ]]; then
                 ci_fail "$name package was rebuilt for symbolization but contains no DWARF debug information"
                 exit 1
