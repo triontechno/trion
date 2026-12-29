@@ -126,7 +126,7 @@ jobs:
             output="$(addr2line -e "$binary" -f -C -a "$@" 2>&1 || true)"
             printf '%s\n' "$output" | tee -a "$GITHUB_STEP_SUMMARY"
 
-            if grep -Eq '(^|[[:space:]])\?\?([[:space:]]|$)|\?\?:\\?' <<< "$output"; then
+            if grep -Fq '??' <<< "$output"; then
               echo "[$name] Some addresses did not resolve; showing instruction windows." | tee -a "$GITHUB_STEP_SUMMARY"
               for address in "$@"; do
                 value="${address#0x}"
