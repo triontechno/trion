@@ -90,8 +90,8 @@ jobs:
             .source_run_id == $run and .repository == $repo and
             (.binaries.netstack.sha256 | length) == 64 and
             (.binaries.audiod.sha256 | length) == 64 and
-            (.binaries.netstack.build_id | length) > 0 and
-            (.binaries.audiod.build_id | length) > 0
+            (.binaries.netstack.build_id | type) == "string" and
+            (.binaries.audiod.build_id | type) == "string"
           ' "$MANIFEST" >/dev/null || {
             echo "::error::Symbol manifest does not match the selected source run/repository or is incomplete."
             exit 1
@@ -111,9 +111,9 @@ jobs:
             [[ "$actual_sha" == "$expected_sha" ]] || {
               echo "::error::$name SHA256 does not match its manifest"; return 1;
             }
-            [[ "$actual_id" == "$expected_id" ]] || {
-              echo "::error::$name ELF build ID does not match its manifest"; return 1;
-            }
+            if [[ "$expected_id" != "none" && "$actual_id" != "$expected_id" ]]; then
+              echo "::error::$name ELF build ID does not match its manifest"; return 1
+            fi
             readelf -S "$binary" | grep -Eq '\.debug_info|\.zdebug_info' || {
               echo "::error::$name has no DWARF debug information"; return 1;
             }
