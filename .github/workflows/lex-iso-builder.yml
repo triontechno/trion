@@ -825,6 +825,7 @@ jobs:
           LIVE_RESULT: ${{ steps.build-live.outcome }}
           INSTALLER_RESULT: ${{ steps.build-installer.outcome }}
           DISK_RESULT: ${{ steps.build-disk.outcome }}
+          DEBUG_SYMBOLS: ${{ steps.debug-symbols.outputs.available }}
         run: |
           set -uo pipefail
           [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || exit 0
@@ -846,6 +847,7 @@ jobs:
             echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
             echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
             echo "| Installed disk image | ${DISK_RESULT:-skipped} |"
+            echo "| Exact-build crash symbols | ${DEBUG_SYMBOLS:-unavailable} |"
             echo
           } >>"$GITHUB_STEP_SUMMARY"
           if [[ -f dist/SHA256SUMS ]]; then
