@@ -28,12 +28,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          latest_artifacts="$(gh api "repos/$REPOSITORY/actions/artifacts?per_page=100")"
           if [[ -n "$INPUT_RUN_ID" ]]; then
+            if [[ ! "$INPUT_RUN_ID" =~ ^[0-9]+$ ]]; then
+              echo "::error::Invalid run ID '$INPUT_RUN_ID'; expected a numeric GitHub Actions run ID."
+              exit 1
+            fi
             run_id="$INPUT_RUN_ID"
-            echo "Using requested run ID: $run_id"
+            requested_artifacts="$(gh api "repos/$REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
+            has_requested_artifact="$(jq '[.artifacts[] | select(.name == "lex-compiled-packages" and .expired == false)] | length' <<< "$requested_artifacts")"
+            if [[ "$has_requested_artifact" -eq 0 ]]; then
+              echo "::warning::Requested run $run_id has no non-expired lex-compiled-packages artifact; falling back to the newest run that does."
+              run_id="$(jq -r '
+                [.artifacts[]
+                  | select(.name == "lex-compiled-packages" and .expired == false)
+                  | select(.workflow_run.id != null)]
+                | sort_by(.created_at)
+                | last
+                | .workflow_run.id // empty
+              ' <<< "$latest_artifacts")"
+            else
+              echo "Using requested run ID with a verified artifact: $run_id"
+            fi
           else
             echo "Finding the newest non-expired lex-compiled-packages artifact..."
-            artifacts="$(gh api "repos/$REPOSITORY/actions/artifacts?per_page=100")"
             run_id="$(jq -r '
               [.artifacts[]
                 | select(.name == "lex-compiled-packages" and .expired == false)
@@ -41,13 +59,13 @@ jobs:
               | sort_by(.created_at)
               | last
               | .workflow_run.id // empty
-            ' <<< "$artifacts")"
-            if [[ -z "$run_id" ]]; then
-              echo "::error::No non-expired lex-compiled-packages artifact found in the latest 100 artifacts."
-              exit 1
-            fi
-            echo "Selected latest artifact run ID: $run_id"
+            ' <<< "$latest_artifacts")"
           fi
+          if [[ -z "$run_id" ]]; then
+            echo "::error::No non-expired lex-compiled-packages artifact found in the latest 100 artifacts."
+            exit 1
+          fi
+          echo "Selected source run ID: $run_id"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Download lex-compiled-packages
