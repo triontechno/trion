@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Actions run ID containing lex-compiled-packages (blank = latest run with that artifact)"
+        description: "Exact ISO/build run ID that produced the crashing binaries. Blank selects the newest run with a matching symbol artifact."
         required: false
         type: string
         default: ""
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Resolve source run
+      - name: Resolve exact symbol artifact run
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,155 +29,127 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$INPUT_RUN_ID" ]]; then
+            [[ "$INPUT_RUN_ID" =~ ^[0-9]+$ ]] || {
+              echo "::error::Invalid run ID '$INPUT_RUN_ID'; expected a numeric GitHub Actions run ID."
+              exit 1
+            }
             run_id="$INPUT_RUN_ID"
-            echo "Using requested run ID: $run_id"
+            artifacts="$(gh api "repos/$REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
           else
-            echo "Finding the newest non-expired lex-compiled-packages artifact..."
             artifacts="$(gh api "repos/$REPOSITORY/actions/artifacts?per_page=100")"
             run_id="$(jq -r '
               [.artifacts[]
-                | select(.name == "lex-compiled-packages" and .expired == false)
+                | select(.name == "lex-debug-symbols" and .expired == false)
                 | select(.workflow_run.id != null)]
               | sort_by(.created_at)
               | last
               | .workflow_run.id // empty
             ' <<< "$artifacts")"
             if [[ -z "$run_id" ]]; then
-              echo "::error::No non-expired lex-compiled-packages artifact found in the latest 100 artifacts."
+              echo "::error::No non-expired lex-debug-symbols artifact exists in the latest 100 artifacts."
               exit 1
             fi
-            echo "Selected latest artifact run ID: $run_id"
+            artifacts="$(gh api "repos/$REPOSITORY/actions/runs/$run_id/artifacts?per_page=100")"
           fi
+
+          artifact_id="$(jq -r '
+            [.artifacts[]
+              | select(.name == "lex-debug-symbols" and .expired == false)]
+            | sort_by(.created_at)
+            | last
+            | .id // empty
+          ' <<< "$artifacts")"
+          if [[ -z "$artifact_id" ]]; then
+            echo "::error::Run $run_id has no non-expired lex-debug-symbols artifact. Refusing to substitute binaries from another run."
+            exit 1
+          fi
+          echo "Selected exact source run: $run_id (artifact $artifact_id)"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
-      - name: Download lex-compiled-packages
+      - name: Download exact-build debug symbols
         uses: actions/download-artifact@v4
         with:
-          name: lex-compiled-packages
+          name: lex-debug-symbols
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
-          path: crash-artifact
+          path: crash-symbols
 
-      - name: Install symbolization and archive tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y binutils llvm xz-utils zstd
-          if ! command -v pkgar >/dev/null 2>&1; then
-            cargo install pkgar --features cli --locked
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          fi
-
-      - name: Extract packages and symbolize addresses
+      - name: Validate symbol bundle and symbolize addresses
         env:
           SOURCE_RUN_ID: ${{ steps.source.outputs.run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          ROOT="$PWD/crash-artifact"
-          EXTRACTED="$PWD/extracted"
-          mkdir -p "$EXTRACTED"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binutils
 
-          echo "Artifact files:"
-          find "$ROOT" -type f -printf '%p (%s bytes)\n' | sort
-
-          # Expand tar archives once, then allow up to two nested archive levels.
-          for pass in 1 2 3; do
-            changed=0
-            while IFS= read -r -d '' archive; do
-              case "$archive" in
-                *.tar.gz|*.tgz|*.tar.xz|*.txz|*.tar|*.tar.zst)
-                  archive_id="$(printf '%s' "$archive" | sha256sum | cut -c1-12)"
-                  dest="$EXTRACTED/tar-$archive_id"
-                  [[ -d "$dest" ]] && continue
-                  mkdir -p "$dest"
-                  echo "Extracting tar archive: $archive"
-                  if tar -xf "$archive" -C "$dest"; then
-                    changed=1
-                  else
-                    echo "::warning::Could not extract tar archive: $archive"
-                    rm -rf "$dest"
-                  fi
-                  ;;
-              esac
-            done < <(find "$ROOT" "$EXTRACTED" -type f \( -name '*.tar.gz' -o -name '*.tgz' -o -name '*.tar.xz' -o -name '*.txz' -o -name '*.tar' -o -name '*.tar.zst' \) -print0 2>/dev/null)
-            [[ "$changed" -eq 1 ]] || break
-          done
-
-          # Extract Redox .pkgar packages using the public key shipped with the artifact.
-          mapfile -d '' pkgars < <(find "$ROOT" "$EXTRACTED" -type f -name '*.pkgar' -print0 2>/dev/null)
-          if (("${#pkgars[@]}" > 0)); then
-            mapfile -d '' keys < <(find "$ROOT" "$EXTRACTED" -type f -name '*.pub.toml' -print0 2>/dev/null)
-            if (("${#keys[@]}" == 0)); then
-              echo "::error::Found .pkgar files but no public signing key (*.pub.toml) in the artifact."
-              exit 1
-            fi
-            for archive in "${pkgars[@]}"; do
-              dest="$EXTRACTED/pkgar-$(basename "$archive" .pkgar)"
-              [[ -d "$dest" ]] && continue
-              mkdir -p "$dest"
-              echo "Extracting pkgar: $archive"
-              if ! pkgar --pkey "${keys[0]}" --archive "$archive" extract "$dest"; then
-                echo "::error::pkgar extraction failed for $archive"
-                exit 1
-              fi
-            done
-          fi
-
-          echo "Candidate executables:"
-          find "$ROOT" "$EXTRACTED" -type f \( -name netstack -o -name audiod \) -print
-
-          locate_binary() {
-            find "$ROOT" "$EXTRACTED" -type f -name "$1" -print -quit
+          ROOT="$PWD/crash-symbols"
+          MANIFEST="$ROOT/manifest.json"
+          test -s "$MANIFEST" || { echo "::error::Symbol bundle has no manifest.json"; exit 1; }
+          jq -e --arg run "$SOURCE_RUN_ID" --arg repo "$GITHUB_REPOSITORY" '
+            .source_run_id == $run and .repository == $repo and
+            (.binaries.netstack.sha256 | length) == 64 and
+            (.binaries.audiod.sha256 | length) == 64 and
+            (.binaries.netstack.build_id | type) == "string" and
+            (.binaries.audiod.build_id | type) == "string"
+          ' "$MANIFEST" >/dev/null || {
+            echo "::error::Symbol manifest does not match the selected source run/repository or is incomplete."
+            exit 1
           }
 
           symbolize_one() {
             local name="$1"
             shift
-            local binary
-            binary="$(locate_binary "$name")"
-            if [[ -z "$binary" ]]; then
-              echo "::error::Could not find extracted $name executable."
-              return 1
+            local binary="$ROOT/bin/$name"
+            test -s "$binary" || { echo "::error::Missing $name debug executable"; return 1; }
+
+            local expected_sha expected_id actual_sha actual_id
+            expected_sha="$(jq -r ".binaries.$name.sha256" "$MANIFEST")"
+            expected_id="$(jq -r ".binaries.$name.build_id" "$MANIFEST")"
+            actual_sha="$(sha256sum "$binary" | cut -d' ' -f1)"
+            actual_id="$(readelf -n "$binary" | awk '/Build ID:/ {print $3; exit}')"
+            [[ "$actual_sha" == "$expected_sha" ]] || {
+              echo "::error::$name SHA256 does not match its manifest"; return 1;
+            }
+            if [[ "$expected_id" != "none" && "$actual_id" != "$expected_id" ]]; then
+              echo "::error::$name ELF build ID does not match its manifest"; return 1
             fi
+            readelf -S "$binary" | grep -Eq '\.debug_info|\.zdebug_info' || {
+              echo "::error::$name has no DWARF debug information"; return 1;
+            }
 
             echo
             echo "================================================================"
-            echo "$name — $binary"
+            echo "$name — exact build ID $actual_id"
             echo "================================================================"
-            file "$binary"
             local output
             output="$(addr2line -e "$binary" -f -C -a "$@" 2>&1 || true)"
             printf '%s\n' "$output" | tee -a "$GITHUB_STEP_SUMMARY"
 
-            # If any address resolves to ??, show the instruction window around every address.
-            if grep -Eq '(^|[[:space:]])\?\?([[:space:]]|$)|\?\?:\?' <<< "$output"; then
-              {
-                echo
-                echo "[$name] Symbols are missing/stripped; objdump fallback (±0x20 bytes)."
-              } | tee -a "$GITHUB_STEP_SUMMARY"
+            if grep -Fq '??' <<< "$output"; then
+              echo "[$name] Some addresses did not resolve; showing instruction windows." | tee -a "$GITHUB_STEP_SUMMARY"
               for address in "$@"; do
                 value="${address#0x}"
                 start=$((16#$value - 0x20))
                 end=$((16#$value + 0x20))
-                if (( start < 0 )); then start=0; fi
-                disassembly="$(objdump -d -C --start-address="$start" --stop-address="$end" "$binary" 2>&1 || true)"
-                {
-                  echo
-                  echo "[$name] objdump window around $address (0x$(printf '%x' "$start")–0x$(printf '%x' "$end"))"
-                  printf '%s\n' "$disassembly"
-                } | tee -a "$GITHUB_STEP_SUMMARY"
+                (( start < 0 )) && start=0
+                objdump -d -C --start-address="$start" --stop-address="$end" "$binary" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
               done
             fi
           }
 
+          {
+            echo "## Exact-build symbolization"
+            echo
+            echo "- Source run: $SOURCE_RUN_ID"
+            echo "- Commit: $(jq -r .commit "$MANIFEST")"
+            echo "- Toolchain fingerprint: $(jq -r .toolchain_fp "$MANIFEST")"
+            echo "- Host tools fingerprint: $(jq -r .tools_fp "$MANIFEST")"
+            echo "- Recipe fingerprint: $(jq -r .recipes_fp "$MANIFEST")"
+            echo "- netstack build ID: $(jq -r .binaries.netstack.build_id "$MANIFEST")"
+            echo "- audiod build ID: $(jq -r .binaries.audiod.build_id "$MANIFEST")"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
           symbolize_one netstack 0x4770a0 0x402382 0x465e38 0x454c04
           symbolize_one audiod 0x431b50 0x401f12 0x41f5b8 0x40f4f4
-
-          {
-            echo
-            echo "---"
-            echo "Source workflow run: $SOURCE_RUN_ID"
-            echo "Artifact: lex-compiled-packages"
-          } >> "$GITHUB_STEP_SUMMARY"

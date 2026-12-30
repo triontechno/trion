@@ -451,6 +451,12 @@ jobs:
           done
           ci_note "package set is current: stale packages rebuilt, the rest reused from the restored cache"
 
+          # Preserve DWARF for the two daemons under investigation. This is a targeted clean rebuild
+          # (required to invalidate stripped recipe outputs), not a full package rebuild. REPO_DEBUG is forwarded
+          # into Podman by build/mk/podman.mk.
+          debug_args=(-C build ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS --env REPO_DEBUG=1" REPO_DEBUG=1)
+          CI_RETRIES=2 ci_run "debug binaries (netstack, audiod)" make "${debug_args[@]}" cr.netstack,audiod
+
       # Stamp every package completed in this run, including when a later recipe failed, so
       # finished work survives in the cache. Packages cook did not finish have no stamp.
       - name: Stamp completed packages
@@ -527,6 +533,78 @@ jobs:
           name: lex-compiled-packages
           path: compiled-out/lex-compiled-packages.tar.zst
           compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      # Extract the exact debug-enabled daemon executables from this run's signed packages.
+      # Cache-only runs can publish symbols only after the package cache contains these builds.
+      - name: Create exact-build crash symbol bundle
+        id: debug-symbols
+        if: ${{ steps.package-compiled.outcome == 'success' }}
+        shell: bash
+        env:
+          MODE: ${{ steps.reuse.outputs.mode }}
+          COMPILE_RESULT: ${{ steps.compile.outcome }}
+          TOOLCHAIN_FP: ${{ steps.fp.outputs.toolchain }}
+          TOOLS_FP: ${{ steps.fp.outputs.tools }}
+          RECIPES_FP: ${{ steps.fp.outputs.recipes }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/ci-lib.sh
+          command -v pkgar >/dev/null 2>&1 || {
+            cargo install pkgar --features cli --locked
+          }
+          PKGAR="$(command -v pkgar || printf '%s' "$HOME/.cargo/bin/pkgar")"
+          KEY=build/build/id_ed25519.pub.toml
+          test -s "$KEY" || { ci_warn "crash symbols unavailable: public package key is missing"; exit 0; }
+          mkdir -p debug-symbols/bin
+          for name in netstack audiod; do
+            mapfile -d '' archives < <(find build/repo -type f -iname "*${name}*.pkgar" -print0)
+            if (("${#archives[@]}" != 1)); then
+              ci_warn "crash symbols unavailable: expected one signed package for $name, found ${#archives[@]}"
+              rm -rf debug-symbols
+              exit 0
+            fi
+            dest="$RUNNER_TEMP/debug-pkgar-$name"
+            rm -rf "$dest"
+            mkdir -p "$dest"
+            "$PKGAR" --pkey "$KEY" --archive "${archives[0]}" extract "$dest"
+            binary="$(find "$dest" -type f -name "$name" -print -quit)"
+            if [[ -z "$binary" ]] || ! readelf -S "$binary" | grep -Eq '\.debug_info|\.zdebug_info'; then
+              if [[ "$MODE" != iso && "$COMPILE_RESULT" == success ]]; then
+                ci_fail "$name package was rebuilt for symbolization but contains no DWARF debug information"
+                exit 1
+              fi
+              ci_warn "crash symbols unavailable: cached $name package is stripped; run one debug-enabled package build"
+              rm -rf debug-symbols
+              exit 0
+            fi
+            build_id="$(readelf -n "$binary" | awk '/Build ID:/ {print $3; exit}')"
+            install -m 755 "$binary" "debug-symbols/bin/$name"
+            printf '%s %s\n' "${build_id:-none}" "$name" >> debug-symbols/build-ids.txt
+          done
+          jq -n \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg source_run_id "$GITHUB_RUN_ID" \
+            --arg commit "$GITHUB_SHA" \
+            --arg toolchain_fp "$TOOLCHAIN_FP" \
+            --arg tools_fp "$TOOLS_FP" \
+            --arg recipes_fp "$RECIPES_FP" \
+            --arg netstack_sha256 "$(sha256sum debug-symbols/bin/netstack | cut -d' ' -f1)" \
+            --arg audiod_sha256 "$(sha256sum debug-symbols/bin/audiod | cut -d' ' -f1)" \
+            --arg netstack_build_id "$(awk '$2=="netstack" {print $1}' debug-symbols/build-ids.txt)" \
+            --arg audiod_build_id "$(awk '$2=="audiod" {print $1}' debug-symbols/build-ids.txt)" \
+            '{repository:$repository,source_run_id:$source_run_id,commit:$commit,toolchain_fp:$toolchain_fp,tools_fp:$tools_fp,recipes_fp:$recipes_fp,binaries:{netstack:{sha256:$netstack_sha256,build_id:$netstack_build_id},audiod:{sha256:$audiod_sha256,build_id:$audiod_build_id}}}' \
+            > debug-symbols/manifest.json
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          ci_note "exact-build DWARF bundle ready for netstack and audiod"
+
+      - name: Preserve exact-build crash symbols
+        if: ${{ steps.debug-symbols.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-debug-symbols
+          path: debug-symbols/
           if-no-files-found: error
           retention-days: 30
 
@@ -747,6 +825,7 @@ jobs:
           LIVE_RESULT: ${{ steps.build-live.outcome }}
           INSTALLER_RESULT: ${{ steps.build-installer.outcome }}
           DISK_RESULT: ${{ steps.build-disk.outcome }}
+          DEBUG_SYMBOLS: ${{ steps.debug-symbols.outputs.available }}
         run: |
           set -uo pipefail
           [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || exit 0
@@ -768,6 +847,7 @@ jobs:
             echo "| Live ISO | ${LIVE_RESULT:-skipped} |"
             echo "| Installer ISO | ${INSTALLER_RESULT:-skipped} |"
             echo "| Installed disk image | ${DISK_RESULT:-skipped} |"
+            echo "| Exact-build crash symbols | ${DEBUG_SYMBOLS:-unavailable} |"
             echo
           } >>"$GITHUB_STEP_SUMMARY"
           if [[ -f dist/SHA256SUMS ]]; then
