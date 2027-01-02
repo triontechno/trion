@@ -128,6 +128,6 @@ mod tests {
         let mut chunk = [(0, 0); PERIOD_FRAMES];
         chunk[0] = (-2, 300);
         let bytes = to_bytes(&chunk);
-        assert_eq!(&bytes[..FRAME_BYTES], &[-2i16.to_le_bytes(), 300i16.to_le_bytes()].concat());
+        assert_eq!(&bytes[..FRAME_BYTES], &[0xfe, 0xff, 0x2c, 0x01]);
     }
 }
