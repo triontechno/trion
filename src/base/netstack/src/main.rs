@@ -43,6 +43,8 @@ fn get_network_adapter() -> Result<String> {
     if adapters.is_empty() {
         bail!("no network adapter found");
     } else {
+        // Make adapter selection deterministic across boots.
+        adapters.sort_unstable();
         let adapter = adapters.remove(0);
         if !adapters.is_empty() {
             // FIXME allow using multiple network adapters at the same time
@@ -58,9 +60,13 @@ fn run(daemon: daemon::Daemon) -> Result<()> {
     let network_fd = Fd::open(&format!("/scheme/{adapter}"), O_RDWR | O_NONBLOCK, 0)
         .map_err(|e| anyhow!("failed to open {adapter}: {e}"))?;
 
-    let hardware_addr = std::fs::read(format!("/scheme/{adapter}/mac"))
-        .map(|mac_address| EthernetAddress::from_bytes(&mac_address))
-        .context("failed to get mac address from network adapter")?;
+    let mac_bytes = std::fs::read(format!("/scheme/{adapter}/mac"))
+        .context("failed to read MAC address from network adapter")?;
+    let mac_address: [u8; 6] = mac_bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| anyhow!("network adapter {adapter} returned an invalid MAC address ({} bytes)", mac_bytes.len()))?;
+    let hardware_addr = EthernetAddress::from_bytes(&mac_address);
 
     trace!("opening ip scheme socket");
     let ip_fd = Socket::nonblock()
