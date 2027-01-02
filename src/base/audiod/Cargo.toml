@@ -15,6 +15,7 @@ scheme-utils = { path = "../scheme-utils" }
 anyhow.workspace = true
 ioslice = "0.6.0"
 redox-rings.workspace = true
+nanoaudio = { version = "0.2.3", default-features = false, features = ["dsp"] }
 
 [lints]
 workspace = true
