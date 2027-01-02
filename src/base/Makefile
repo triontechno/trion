@@ -5,6 +5,15 @@ BUILD_FLAGS ?= --release
 CARGO ?= redoxer
 CARGO_HOST ?= env -u CARGO -u RUSTFLAGS cargo
 
+# Cookbook's REPO_DEBUG=1 sets COOKBOOK_DEBUG=true for this custom recipe.
+# Unlike cookbook_cargo helpers, install-base invokes Cargo directly, so it
+# must select Cargo's debug profile itself (the release profile may have
+# debug info disabled even when package stripping is turned off).
+ifneq ($(COOKBOOK_DEBUG),)
+BUILD_TYPE := debug
+BUILD_FLAGS :=
+endif
+
 SRC_DIR ?= $(CURDIR)
 BUILD_DIR ?= $(shell pwd)/target/$(TARGET)/build
 DESTDIR ?= ./sysroot
@@ -70,6 +79,7 @@ base:
 	@mkdir -pv "$(BUILD_DIR)"
 # Build daemons and drivers
 	CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_PANIC=abort \
+	CARGO_PROFILE_DEV_OPT_LEVEL=s CARGO_PROFILE_DEV_PANIC=abort \
 		$(CARGO) build $(BUILD_FLAGS) \
 		--manifest-path "$(SRC_DIR)/Cargo.toml" \
 		$(BASE_CARGO_ARGS) $(DRIVERS_CARGO_ARGS)
@@ -77,6 +87,7 @@ base:
 # FIXME fix whatever issue (feature unification?) causes most logs to be omitted
 # if this is merged with the above build command.
 	CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_PANIC=abort \
+	CARGO_PROFILE_DEV_OPT_LEVEL=s CARGO_PROFILE_DEV_PANIC=abort \
 		$(CARGO) build $(BUILD_FLAGS) \
 		--manifest-path "$(SRC_DIR)/Cargo.toml" \
 		$(INITFS_CARGO_ARGS) $(INITFS_DRIVERS_CARGO_ARGS)
@@ -128,7 +139,6 @@ install-base: base $(SYSROOT)/bin/redoxfs
 	ln -sf /scheme/null $(DESTDIR)/dev/null
 	ln -sf /scheme/pty/ptmx $(DESTDIR)/dev/ptmx
 	ln -sf /scheme/rand $(DESTDIR)/dev/random
-	ln -sf /scheme/rand $(DESTDIR)/dev/urandom
 	ln -sf /scheme/zero $(DESTDIR)/dev/zero
 	ln -sf /scheme/libc/tty $(DESTDIR)/dev/tty
 	ln -sf /scheme/libc/stdin $(DESTDIR)/dev/stdin
