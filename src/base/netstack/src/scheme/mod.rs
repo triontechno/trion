@@ -90,8 +90,13 @@ impl Smolnetd {
             IpCidr::new(IpAddress::v4(127, 0, 0, 1), 8),
         ];
 
-        let default_gw = Ipv4Address::from_str(getcfg("ip_router").unwrap().trim())
-            .expect("Can't parse the 'ip_router' cfg.");
+        let router_config = getcfg("ip_router")?;
+        let default_gw = Ipv4Address::from_str(router_config.trim()).map_err(|_| {
+            Error::from_syscall_error(
+                SyscallError::new(syscall::EINVAL),
+                "invalid IPv4 default gateway in /etc/net/ip_router",
+            )
+        })?;
 
         let devices = Rc::new(RefCell::new(DeviceList::default()));
         let route_table = Rc::new(RefCell::new(RouteTable::default()));
@@ -106,7 +111,12 @@ impl Smolnetd {
         iface
             .routes_mut()
             .add_default_ipv4_route(default_gw)
-            .expect("Failed to add default gateway");
+            .map_err(|_| {
+                Error::from_syscall_error(
+                    SyscallError::new(syscall::EINVAL),
+                    "failed to configure the IPv4 default gateway",
+                )
+            })?;
 
         let iface = Rc::new(RefCell::new(iface));
         let socket_set = Rc::new(RefCell::new(SocketSet::new(vec![])));
