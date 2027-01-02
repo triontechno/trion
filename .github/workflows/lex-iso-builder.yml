@@ -451,11 +451,11 @@ jobs:
           done
           ci_note "package set is current: stale packages rebuilt, the rest reused from the restored cache"
 
-          # Preserve DWARF for the two daemons under investigation. This is a targeted clean rebuild
-          # (required to invalidate stripped recipe outputs), not a full package rebuild. REPO_DEBUG is forwarded
-          # into Podman by build/mk/podman.mk.
+          # netstack and audiod are Cargo workspace members built by the single core/base
+          # cookbook recipe. They are not standalone cookbook recipes. Clean-rebuild that
+          # owning recipe once with DWARF enabled; this refreshes both binaries together.
           debug_args=(-C build ARCH=x86_64 CONFIG_NAME=desktop PREFIX_BINARY=0 PREFIX_USE_UPSTREAM_RUST_COMPILER=0 PODMAN_OPTIONS="$PODMAN_OPTIONS --env REPO_DEBUG=1" REPO_DEBUG=1)
-          CI_RETRIES=2 ci_run "debug binaries (netstack, audiod)" make "${debug_args[@]}" cr.netstack,audiod
+          CI_RETRIES=2 ci_run "debug base package (netstack, audiod)" make "${debug_args[@]}" cr.base
 
       # Stamp every package completed in this run, including when a later recipe failed, so
       # finished work survives in the cache. Packages cook did not finish have no stamp.
@@ -557,25 +557,27 @@ jobs:
           PKGAR="$(command -v pkgar || printf '%s' "$HOME/.cargo/bin/pkgar")"
           KEY=build/build/id_ed25519.pub.toml
           test -s "$KEY" || { ci_warn "crash symbols unavailable: public package key is missing"; exit 0; }
-          mkdir -p debug-symbols/bin
+          # Both executables are shipped by the core/base recipe. Its staged package
+          # is the authoritative exact-build input; the repository does not publish
+          # separately named netstack/audiod packages.
+          mapfile -d '' archives < <(find build/recipes/core/base/target -type f -name 'stage*.pkgar' -print0 2>/dev/null)
+          if (("${#archives[@]}" != 1)); then
+            ci_warn "crash symbols unavailable: expected one staged core/base package, found ${#archives[@]}"
+            rm -rf debug-symbols
+            exit 0
+          fi
+          dest="$RUNNER_TEMP/debug-pkgar-base"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          "$PKGAR" --pkey "$KEY" --archive "${archives[0]}" extract "$dest"
           for name in netstack audiod; do
-            mapfile -d '' archives < <(find build/repo -type f -iname "*${name}*.pkgar" -print0)
-            if (("${#archives[@]}" != 1)); then
-              ci_warn "crash symbols unavailable: expected one signed package for $name, found ${#archives[@]}"
-              rm -rf debug-symbols
-              exit 0
-            fi
-            dest="$RUNNER_TEMP/debug-pkgar-$name"
-            rm -rf "$dest"
-            mkdir -p "$dest"
-            "$PKGAR" --pkey "$KEY" --archive "${archives[0]}" extract "$dest"
             binary="$(find "$dest" -type f -name "$name" -print -quit)"
             if [[ -z "$binary" ]] || ! readelf -S "$binary" | grep -Eq '\.debug_info|\.zdebug_info'; then
               if [[ "$MODE" != iso && "$COMPILE_RESULT" == success ]]; then
-                ci_fail "$name package was rebuilt for symbolization but contains no DWARF debug information"
+                ci_fail "$name in core/base package was rebuilt for symbolization but contains no DWARF debug information"
                 exit 1
               fi
-              ci_warn "crash symbols unavailable: cached $name package is stripped; run one debug-enabled package build"
+              ci_warn "crash symbols unavailable: cached core/base package is stripped; run one debug-enabled package build"
               rm -rf debug-symbols
               exit 0
             fi
