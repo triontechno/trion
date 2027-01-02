@@ -139,6 +139,7 @@ install-base: base $(SYSROOT)/bin/redoxfs
 	ln -sf /scheme/null $(DESTDIR)/dev/null
 	ln -sf /scheme/pty/ptmx $(DESTDIR)/dev/ptmx
 	ln -sf /scheme/rand $(DESTDIR)/dev/random
+	ln -sf /scheme/rand $(DESTDIR)/dev/urandom
 	ln -sf /scheme/zero $(DESTDIR)/dev/zero
 	ln -sf /scheme/libc/tty $(DESTDIR)/dev/tty
 	ln -sf /scheme/libc/stdin $(DESTDIR)/dev/stdin
